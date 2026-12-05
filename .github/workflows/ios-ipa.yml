@@ -75,8 +75,12 @@ jobs:
           test -d "$APP_PATH"
           test -f "$APP_PATH/Famical"
           plutil -lint "$APP_PATH/Info.plist"
-          /usr/bin/file "$APP_PATH/Famical"
-          lipo -verify_arch arm64 "$APP_PATH/Famical"
+          BINARY_DESCRIPTION="$(/usr/bin/file "$APP_PATH/Famical")"
+          echo "$BINARY_DESCRIPTION"
+          case "$BINARY_DESCRIPTION" in
+            *"Mach-O 64-bit executable arm64"*) ;;
+            *) echo "Famical executable is not an arm64 Mach-O binary." >&2; exit 1 ;;
+          esac
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/Famical.app
           (cd build/ipa && zip -qry "$GITHUB_WORKSPACE/Famical.ipa" Payload)
