@@ -1,0 +1,48 @@
+name: Famical
+options:
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+targets:
+  Famical:
+    type: application
+    platform: iOS
+    sources:
+      - path: Famical
+        excludes:
+          - Info.plist
+    info:
+      path: Famical/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.schdief.famical
+        PRODUCT_NAME: Famical
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+  FamicalTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: FamicalTests
+    dependencies:
+      - target: Famical
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.schdief.famical.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Famical:
+    build:
+      targets:
+        Famical: all
+        FamicalTests: [test]
+    test:
+      targets:
+        - FamicalTests

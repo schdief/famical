@@ -1,0 +1,227 @@
+import SwiftUI
+import UIKit
+
+struct SettingsView: View {
+    @EnvironmentObject private var preferences: PreferencesStore
+    @EnvironmentObject private var eventKit: EventKitService
+    @EnvironmentObject private var updates: UpdateService
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            Form {
+                calendarSection
+                familySection
+                displaySection
+                updateSection
+            }
+            .navigationTitle("Einstellungen")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+            .onAppear { eventKit.refreshAuthorizationState() }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private var calendarSection: some View {
+        Section(header: Text("Apple Kalender & Erinnerungen")) {
+            HStack {
+                Label(eventKit.accessState == .authorized ? "Verbunden" : eventKit.accessState == .denied ? "Zugriff abgelehnt" : "Nicht verbunden",
+                      systemImage: eventKit.accessState == .authorized ? "checkmark.circle.fill" : "calendar")
+                Spacer()
+                if eventKit.accessState != .authorized {
+                    Button(eventKit.accessState == .denied ? "Einstellungen" : "Verbinden") {
+                        if eventKit.accessState == .denied {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        } else {
+                            eventKit.requestAccess {}
+                        }
+                    }
+                } else {
+                    Button("Neu laden") { eventKit.loadSources() }
+                }
+            }
+            if eventKit.accessState == .authorized {
+                if eventKit.sources.isEmpty {
+                    Text("Keine Kalender oder Erinnerungslisten gefunden.").foregroundColor(.secondary)
+                }
+                ForEach(eventKit.sources) { source in
+                    HStack(spacing: 8) {
+                        Toggle(isOn: sourceBinding(source)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.title)
+                                Text(source.kind == .event ? "Kalender" : "Erinnerungsliste")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                        Menu {
+                            ForEach(preferences.value.members) { member in
+                                Button {
+                                    toggleAssignment(member.id, sourceID: source.id)
+                                } label: {
+                                    if (preferences.value.sourceAssignments[source.id] ?? ["all"]).contains(member.id) {
+                                        Label(member.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(member.name)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "person.crop.circle.badge.checkmark").font(.title3)
+                                .accessibilityLabel("Standardpersonen für \(source.title)")
+                        }
+                        .disabled(isDisabled(source))
+                    }
+                }
+            } else {
+                Text("Kalender und Erinnerungen bleiben auf diesem iPad. Famical sendet keine Daten an einen Server.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var familySection: some View {
+        Section(header: Text("Familie")) {
+            Toggle("Personen automatisch aus Titel und Notizen erkennen", isOn: binding(\.automaticPersonMatching))
+            ForEach(preferences.value.members) { member in
+                if let index = preferences.value.members.firstIndex(where: { $0.id == member.id }) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 8) {
+                            Circle().fill(Color(hex: member.color)).frame(width: 11, height: 11)
+                            TextField("Name", text: memberBinding(at: index, keyPath: \.name))
+                            if index > 0 {
+                                Button { moveMember(from: index, to: index - 1) } label: {
+                                    Image(systemName: "arrow.up").font(.caption)
+                                }.buttonStyle(.borderless)
+                            }
+                            if index < preferences.value.members.count - 1 {
+                                Button { moveMember(from: index, to: index + 1) } label: {
+                                    Image(systemName: "arrow.down").font(.caption)
+                                }.buttonStyle(.borderless)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            TextField("#Farbe", text: memberBinding(at: index, keyPath: \.color))
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .frame(maxWidth: 120)
+                            TextField("Aliase, durch Komma getrennt",
+                                      text: Binding(get: { member.aliases.joined(separator: ", ") },
+                                                    set: { preferences.value.members[index].aliases = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } }))
+                                .autocorrectionDisabled()
+                        }
+                        .font(.caption)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            Text("Beispiele: Adrian + Keno: Schwimmkurs · [Papa, Sienna] Kinderarzt · #mama").font(.caption).foregroundColor(.secondary)
+        }
+    }
+
+    private var displaySection: some View {
+        Section(header: Text("Anzeige & Wand-Modus")) {
+            Picker("Standardansicht", selection: binding(\.defaultView)) {
+                ForEach(CalendarDisplay.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            Picker("Zeitraum", selection: binding(\.dateRange)) {
+                ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            Toggle("Gemeinsame Termine in Personen-Zeilen anzeigen", isOn: binding(\.showSharedEventsInPeopleRows))
+            Toggle("Display wachhalten", isOn: binding(\.keepScreenAwake))
+            Picker("Automatisch aktualisieren", selection: binding(\.refreshMinutes)) {
+                Text("15 Min").tag(15)
+                Text("30 Min").tag(30)
+                Text("60 Min").tag(60)
+            }
+            Toggle("Dunkles Design", isOn: binding(\.darkMode))
+            Toggle("Demo-Modus", isOn: binding(\.demoMode))
+        }
+    }
+
+    private var updateSection: some View {
+        Section(header: Text("App & Updates")) {
+            HStack {
+                Text("Version")
+                Spacer()
+                Text("\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"))")
+                    .foregroundColor(.secondary)
+            }
+            Button {
+                Task { await updates.check() }
+            } label: {
+                HStack {
+                    Text("Nach App-Update suchen")
+                    Spacer()
+                    if updates.isChecking { ProgressView() }
+                }
+            }
+            if let error = updates.errorMessage { Text(error).font(.footnote).foregroundColor(.red) }
+            if let version = updates.latestVersion, updates.updateAvailable {
+                Text("Version \(version.version) ist verfügbar.").font(.footnote)
+                Link("Release öffnen", destination: version.downloadURL)
+                HStack {
+                    Button("SideStore") { openStore("sidestore://source?url=\(updates.sourceURL.absoluteString)") }
+                    Button("AltStore") { openStore("altstore://source?url=\(updates.sourceURL.absoluteString)") }
+                }
+            }
+            Button {
+                UIPasteboard.general.string = updates.sourceURL.absoluteString
+            } label: {
+                Label("Source-URL kopieren", systemImage: "doc.on.doc")
+            }
+            Text(updates.sourceURL.absoluteString).font(.caption2).foregroundColor(.secondary).textSelection(.enabled)
+        }
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<AppPreferences, Value>) -> Binding<Value> {
+        Binding(get: { preferences.value[keyPath: keyPath] },
+                set: { preferences.value[keyPath: keyPath] = $0 })
+    }
+
+    private func memberBinding(at index: Int, keyPath: WritableKeyPath<FamilyMember, String>) -> Binding<String> {
+        Binding(get: { preferences.value.members[index][keyPath: keyPath] },
+                set: { preferences.value.members[index][keyPath: keyPath] = $0 })
+    }
+
+    private func sourceBinding(_ source: CalendarSource) -> Binding<Bool> {
+        Binding(get: { !preferences.value.disabledSourceIDs.contains(source.id) },
+                set: { enabled in
+                    if enabled { preferences.value.disabledSourceIDs.remove(source.id) }
+                    else { preferences.value.disabledSourceIDs.insert(source.id) }
+                })
+    }
+
+    private func isDisabled(_ source: CalendarSource) -> Bool {
+        preferences.value.disabledSourceIDs.contains(source.id)
+    }
+
+    private func toggleAssignment(_ id: String, sourceID: String) {
+        var assignment = preferences.value.sourceAssignments[sourceID] ?? ["all"]
+        if id == "all" {
+            assignment = ["all"]
+        } else {
+            assignment.removeAll { $0 == "all" }
+            if assignment.contains(id) { assignment.removeAll { $0 == id } }
+            else { assignment.append(id) }
+            if assignment.isEmpty { assignment = ["all"] }
+        }
+        preferences.value.sourceAssignments[sourceID] = assignment
+    }
+
+    private func moveMember(from source: Int, to destination: Int) {
+        var members = preferences.value.members
+        let member = members.remove(at: source)
+        members.insert(member, at: destination)
+        preferences.value.members = members
+    }
+
+    private func openStore(_ url: String) {
+        guard let storeURL = URL(string: url) else { return }
+        UIApplication.shared.open(storeURL)
+    }
+}

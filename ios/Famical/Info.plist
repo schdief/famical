@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Famical zeigt deine Apple-Kalendertermine auf dem Familien-iPad an.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Famical zeigt deine Apple-Erinnerungen an und kann sie auf dem iPad abhaken.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Famical benötigt Kalenderzugriff, um Termine aller ausgewählten Kalender anzuzeigen.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Famical benötigt Erinnerungszugriff, um ausgewählte Listen anzuzeigen und Erinnerungen abzuhaken.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>sidestore</string>
+		<string>altstore</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

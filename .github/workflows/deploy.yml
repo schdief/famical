@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -38,6 +39,12 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Add AltStore and SideStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > /tmp/famical-ios-releases.json
+          node scripts/generate-altstore-source.mjs /tmp/famical-ios-releases.json dist/altstore-source.json
       - name: Verify Safari 15 bundle compatibility
         run: npm run verify:bundle
       - name: Install Playwright browser

@@ -1,0 +1,110 @@
+name: Build iPad app and publish IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ipa.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional marketing version (for example 1.0.1)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: cd ios && xcodegen generate
+
+      - name: Select an available iPad simulator
+        id: simulator
+        run: |
+          SIMULATOR_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); a=[x for group in d["devices"].values() for x in group if x.get("isAvailable") and x["name"].startswith("iPad")]; print(sorted(a, key=lambda x: x["name"])[0]["udid"] if a else "")')"
+          if [ -z "$SIMULATOR_ID" ]; then
+            echo "No available iPad Simulator was found." >&2
+            exit 1
+          fi
+          echo "id=$SIMULATOR_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Test on iPad Simulator
+        run: |
+          xcodebuild test \
+            -project ios/Famical.xcodeproj \
+            -scheme Famical \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned arm64 app
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$INPUT_VERSION"
+          if [ -z "$VERSION" ]; then
+            VERSION="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"([^"]+)".*/\1/p' ios/project.yml | head -n 1)"
+          fi
+          BUILD_NUM="$GITHUB_RUN_NUMBER"
+          xcodebuild \
+            -project ios/Famical.xcodeproj \
+            -scheme Famical \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUM" \
+            build
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/Famical.app"
+          test -d "$APP_PATH"
+          test -f "$APP_PATH/Famical"
+          plutil -lint "$APP_PATH/Info.plist"
+          /usr/bin/file "$APP_PATH/Famical"
+          lipo -verify_arch arm64 "$APP_PATH/Famical"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/Famical.app
+          (cd build/ipa && zip -qry "$GITHUB_WORKSPACE/Famical.ipa" Payload)
+          test -s Famical.ipa
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUM=$BUILD_NUM" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-v${VERSION}"
+          cat > build/release-notes.md <<EOF
+          Famical für iPadOS 15 und neuer.
+
+          Version: ${VERSION}
+          Build: ${BUILD_NUM}
+
+          Die unsignierte Datei \`Famical.ipa\` kann über AltStore, SideStore oder TrollStore installiert werden. Kalender und Erinnerungen werden direkt auf dem Gerät gelesen.
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" Famical.ipa --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Famical iPadOS v${VERSION}" --notes-file build/release-notes.md
+          else
+            gh release create "$TAG" Famical.ipa --repo "$GITHUB_REPOSITORY" --title "Famical iPadOS v${VERSION}" --notes-file build/release-notes.md
+          fi
+
+      - name: Update GitHub Pages source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
