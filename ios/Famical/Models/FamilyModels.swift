@@ -93,7 +93,8 @@ enum PersonMatcher {
     private static func containsToken(_ token: String, in text: String) -> Bool {
         guard !token.isEmpty else { return false }
         let escaped = NSRegularExpression.escapedPattern(for: token)
-        guard let expression = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])\\(escaped)(?![\\p{L}\\p{N}])", options: [.caseInsensitive]) else {
+        let pattern = "(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])"
+        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return false
         }
         return expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
