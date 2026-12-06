@@ -1,4 +1,5 @@
 import XCTest
+import EventKit
 @testable import Famical
 
 final class FamicalTests: XCTestCase {
@@ -251,6 +252,69 @@ final class FamicalTests: XCTestCase {
                                                automaticMatching: true),
             ["keno", "papa"]
         )
+    }
+
+    func testReminderAssigneeNamesResolveBeforeSharedListFallback() {
+        var members = FamilyMember.defaults
+        members[4].aliases.append("Katja")
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Sportsachen", notes: "",
+                                               sourceID: "shared", sourceTitle: "Boobärs To Do",
+                                               members: members, sourceAssignments: [:],
+                                               automaticMatching: false, assigneeNames: ["Katja"]),
+            ["mama"]
+        )
+    }
+
+    func testCurrentUserReminderAssignmentMatchesMirAlias() {
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Sportsachen", notes: "",
+                                               sourceID: "shared", sourceTitle: "Boobärs To Do",
+                                               members: FamilyMember.defaults, sourceAssignments: [:],
+                                               automaticMatching: false, assigneeNames: ["Steve Lohr"],
+                                               isAssignedToCurrentUser: true),
+            ["papa"]
+        )
+    }
+
+    func testExplicitReminderAssigneeTakesPrecedenceOverCurrentUserFallback() {
+        var members = FamilyMember.defaults
+        members[4].aliases.append("Katja")
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Achterbahn einpacken", notes: "",
+                                               sourceID: "shared", sourceTitle: "Boobärs To Do",
+                                               members: members, sourceAssignments: [:],
+                                               automaticMatching: false, assigneeNames: ["Katja"],
+                                               isAssignedToCurrentUser: true),
+            ["mama"]
+        )
+    }
+
+    func testUnassignedSharedListReminderFallsBackToAll() {
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Sportsachen", notes: "",
+                                               sourceID: "shared", sourceTitle: "Boobärs To Do",
+                                               members: FamilyMember.defaults, sourceAssignments: [:],
+                                               automaticMatching: false),
+            ["all"]
+        )
+    }
+
+    func testReminderHashtagsParticipateInAutomaticPersonMatching() {
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Sportsachen", notes: "",
+                                               sourceID: "shared", sourceTitle: "Boobärs To Do",
+                                               members: FamilyMember.defaults, sourceAssignments: [:],
+                                               automaticMatching: true, hashtags: ["Mama"]),
+            ["mama"]
+        )
+    }
+
+    func testReminderMetadataBridgeHandlesUnsavedReminder() {
+        let metadata = FamicalReminderMetadataBridge().metadata(for: EKReminder(eventStore: EKEventStore()))
+        XCTAssertTrue(metadata.assigneeNames.isEmpty)
+        XCTAssertFalse(metadata.isAssignedToCurrentUser)
+        XCTAssertTrue(metadata.hashtags.isEmpty)
     }
 
     func testPastStateForTimedAllDayBirthdayAndReminderItems() throws {

@@ -10,7 +10,7 @@ struct FamilyMember: Identifiable, Codable, Equatable {
         FamilyMember(id: "all", name: "Alle", color: "#4A8D87", aliases: ["alle", "familie", "all"]),
         FamilyMember(id: "adrian", name: "Adrian", color: "#E38B61", aliases: ["adri"]),
         FamilyMember(id: "keno", name: "Keno", color: "#5686A5", aliases: []),
-        FamilyMember(id: "papa", name: "Papa", color: "#927DB0", aliases: ["ich", "me"]),
+        FamilyMember(id: "papa", name: "Papa", color: "#927DB0", aliases: ["ich", "me", "mir"]),
         FamilyMember(id: "mama", name: "Mama", color: "#C86E81", aliases: ["frau", "wife"]),
         FamilyMember(id: "sienna", name: "Sienna", color: "#BD9A4C", aliases: [])
     ]
@@ -182,14 +182,7 @@ extension Calendar {
 
 enum PersonMatcher {
     static func match(text: String, members: [FamilyMember], defaults: [String] = []) -> [String] {
-        let value = text.lowercased()
-        var matches: [String] = []
-        for member in members {
-            let aliases = [member.name, member.id] + member.aliases
-            if aliases.contains(where: { containsToken($0, in: value) }) {
-                matches.append(member.id)
-            }
-        }
+        let matches = matchedIDs(text: text, members: members)
         if matches.contains("all") { return ["all"] }
         let validDefaults = defaults.filter { id in members.contains(where: { $0.id == id }) }
         if !matches.isEmpty {
@@ -197,6 +190,16 @@ enum PersonMatcher {
             return members.map(\.id).filter { combined.contains($0) && $0 != "all" }
         }
         return validDefaults.isEmpty ? ["all"] : members.map(\.id).filter { validDefaults.contains($0) }
+    }
+
+    static func matchedIDs(text: String, members: [FamilyMember]) -> [String] {
+        let value = text.lowercased()
+        let matches = members.compactMap { member -> String? in
+            let aliases = [member.name, member.id] + member.aliases
+            return aliases.contains(where: { containsToken($0, in: value) }) ? member.id : nil
+        }
+        if matches.contains("all") { return ["all"] }
+        return members.map(\.id).filter { matches.contains($0) && $0 != "all" }
     }
 
     private static func containsToken(_ token: String, in text: String) -> Bool {
@@ -279,15 +282,26 @@ enum ReminderTimeline {
 enum PersonAssignmentResolver {
     static func memberIDs(title: String, notes: String, sourceID: String, sourceTitle: String,
                           members: [FamilyMember], sourceAssignments: [String: [String]],
-                          automaticMatching: Bool) -> [String] {
-        let defaults: [String]
-        if let explicitAssignments = sourceAssignments[sourceID] {
-            defaults = explicitAssignments
-        } else {
-            defaults = PersonMatcher.match(text: sourceTitle, members: members, defaults: ["all"])
+                          automaticMatching: Bool, assigneeNames: [String] = [],
+                          isAssignedToCurrentUser: Bool = false, hashtags: [String] = []) -> [String] {
+        let sourceDefaults = sourceAssignments[sourceID]
+            ?? PersonMatcher.matchedIDs(text: sourceTitle, members: members)
+        var assigneeMatches = PersonMatcher.matchedIDs(text: assigneeNames.joined(separator: " "),
+                                                       members: members)
+        if assigneeMatches.isEmpty && isAssignedToCurrentUser {
+            assigneeMatches = PersonMatcher.matchedIDs(text: "mir ich me", members: members)
         }
-        guard automaticMatching else { return defaults }
-        return PersonMatcher.match(text: "\(title) \(notes)", members: members, defaults: defaults)
+        let contentMatches = automaticMatching
+            ? PersonMatcher.matchedIDs(text: "\(title) \(notes) \(hashtags.joined(separator: " "))",
+                                       members: members)
+            : []
+        let allMatches = assigneeMatches + contentMatches + sourceDefaults
+        if allMatches.contains(where: { $0 != "all" }) {
+            let matched = Set(allMatches.filter { $0 != "all" })
+            return members.map(\.id).filter { matched.contains($0) && $0 != "all" }
+        }
+        if allMatches.contains("all") { return ["all"] }
+        return members.contains(where: { $0.id == "all" }) ? ["all"] : []
     }
 }
 

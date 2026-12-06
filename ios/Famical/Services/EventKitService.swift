@@ -141,6 +141,7 @@ final class EventKitService: ObservableObject {
         }
         let fetchID = UUID()
         reminderFetchID = fetchID
+        let metadataBridge = FamicalReminderMetadataBridge()
         let allIncompletePredicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: reminderCalendars)
         store.fetchReminders(matching: allIncompletePredicate) { [weak self] dueReminders in
             guard let self, self.reminderFetchID == fetchID else { return }
@@ -150,6 +151,7 @@ final class EventKitService: ObservableObject {
                                               showUndatedReminders: preferences.showUndatedReminders)
             })
             let mapped = reminders.map { reminder -> FamicalItem in
+                let metadata = metadataBridge.metadata(for: reminder)
                 let date = ReminderDueDate.resolve(reminder.dueDateComponents)
                     ?? Calendar.famical.startOfDay(for: Date())
                 return self.makeItem(id: reminder.calendarItemIdentifier,
@@ -162,7 +164,10 @@ final class EventKitService: ObservableObject {
                                      sourceTitle: reminder.calendar.title,
                                      reminder: true,
                                      completed: reminder.isCompleted,
-                                     preferences: preferences)
+                                     preferences: preferences,
+                                     assigneeNames: metadata.assigneeNames,
+                                     isAssignedToCurrentUser: metadata.isAssignedToCurrentUser,
+                                     hashtags: metadata.hashtags)
             }
             DispatchQueue.main.async {
                 guard self.reminderFetchID == fetchID else { return }
@@ -192,14 +197,18 @@ final class EventKitService: ObservableObject {
 
     private func makeItem(id: String, title: String, notes: String, start: Date, end: Date,
                           allDay: Bool, sourceID: String, sourceTitle: String, reminder: Bool,
-                          completed: Bool, preferences: AppPreferences) -> FamicalItem {
+                          completed: Bool, preferences: AppPreferences, assigneeNames: [String] = [],
+                          isAssignedToCurrentUser: Bool = false, hashtags: [String] = []) -> FamicalItem {
         let members = PersonAssignmentResolver.memberIDs(title: title,
                                                          notes: notes,
                                                          sourceID: sourceID,
                                                          sourceTitle: sourceTitle,
                                                          members: preferences.members,
                                                          sourceAssignments: preferences.sourceAssignments,
-                                                         automaticMatching: preferences.automaticPersonMatching)
+                                                         automaticMatching: preferences.automaticPersonMatching,
+                                                         assigneeNames: assigneeNames,
+                                                         isAssignedToCurrentUser: isAssignedToCurrentUser,
+                                                         hashtags: hashtags)
         return FamicalItem(id: id, title: title, notes: notes, start: start, end: end,
                            allDay: allDay, memberIDs: members, isReminder: reminder,
                            isCompleted: completed, calendarTitle: sourceTitle)
