@@ -38,12 +38,26 @@ Für den stündlich aktualisierten verschlüsselten Feed lege in den Repository-
 
 The GitHub Actions workflow deploys on pushes to `main`, manual dispatch, and hourly. The optional GitHub PAT in Settings can dispatch the workflow; grant it only `actions: write` for this repository. For direct live ICS/Reminders integration, deploy `infra/worker` using the German setup guide there. Keep calendar URLs, Apple credentials, Worker tokens and passphrases private.
 
-## Native iPad-App installieren
+## Native iPad-/iPhone-App installieren
 
-Der native SwiftUI-Build unterstützt iPadOS 15 und neuer; GitHub Actions erstellt nach Änderungen unter `ios/` automatisch ein unsigniertes IPA. Das neueste IPA liegt unter [GitHub Releases](https://github.com/schdief/famical/releases). Die AltStore-/SideStore-Quelle ist <https://schdief.github.io/famical/altstore-source.json>.
+Die native SwiftUI-App unterstützt iOS/iPadOS 15 und neuer. GitHub Actions erstellt ein unsigniertes IPA; die aktuelle Version findest du unter [GitHub Releases](https://github.com/schdief/famical/releases). Die AltStore-/SideStore-Quelle lautet <https://schdief.github.io/famical/altstore-source.json>.
 
-- **SideStore:** Quelle über **Sources → +** hinzufügen, die Source-URL einfügen und Famical installieren.
-- **AltStore Classic:** Quelle über **Browse → Sources → +** hinzufügen und Famical aus der Quelle installieren. Alternativ `Famical.ipa` erst in AltStore laden.
-- **TrollStore:** `Famical.ipa` laden, in „Teilen“ TrollStore auswählen und installieren (nur auf unterstützten iPadOS-Versionen).
+### Installation auf iPad / iPhone (From Scratch)
 
-Beim ersten Start in Famical **Verbinden** wählen und den Zugriff auf Kalender und Erinnerungen erlauben. Die Daten bleiben auf dem iPad.
+Für diesen Ablauf brauchst du einen Mac nur für die erstmalige SideStore-Einrichtung. Ein kostenpflichtiger Apple Developer Account ist nicht erforderlich.
+
+1. **Voraussetzungen:** Mac, USB-Kabel, kostenloser Apple-Account und iPhone/iPad mit iOS/iPadOS 15 oder neuer. Bei aktiver Kindersicherung/Bildschirmzeit kann es nötig sein, diese für die Einrichtung vorübergehend zu deaktivieren.
+2. **LocalDevVPN installieren:** Installiere **LocalDevVPN** aus dem App Store auf dem Gerät und erlaube das lokale VPN-Profil, wenn iOS danach fragt.
+3. **SideStore mit `iloader` installieren:** Lade `iloader` von [sidestore.io](https://sidestore.io/) auf den Mac und starte es. Verbinde das iPhone/iPad per USB, entsperre es und bestätige **Diesem Computer vertrauen**. Folge in `iloader` den Schritten zum Installieren von SideStore und zum Erzeugen/Übertragen der Pairing-Datei.
+4. **Entwicklerprofil vertrauen:** Auf dem Gerät **Einstellungen → Allgemein → VPN & Geräteverwaltung** öffnen und dem eigenen Apple-Account bzw. Entwicklerprofil vertrauen. Der Eintrag erscheint erst nach der SideStore-Installation. Ab iOS/iPadOS 16 zusätzlich **Einstellungen → Datenschutz & Sicherheit → Entwicklermodus** einschalten und das Gerät neu starten. Auf iOS/iPadOS 15 gibt es diesen Schalter nicht; dort ist er nicht nötig.
+5. **LocalDevVPN verbinden und SideStore anmelden:** Schalte LocalDevVPN ein. Es muss eingeschaltet sein, wenn SideStore Apps installiert, aktualisiert oder verlängert. Öffne SideStore, wähle bei Bedarf die übertragene Pairing-Datei und melde dich mit deinem Apple-Account an.
+
+   **Anisette-Fehler beheben:** Falls SideStore `ADI native error (-45063)` oder `HTTP error (401)` meldet, öffne **SideStore → Settings → Anisette**, schalte **On-Device Anisette** aus und trage einen externen Anisette-Server ein (zum Beispiel `https://mac-ani.jkcoxson.com`). Falls erforderlich, danach **Fetch & Save Overrides** ausführen. Dabei wird ein externer Dienst verwendet; prüfe, ob du diesem Dienst vertraust, bevor du ihn mit deinem Apple-Account verwendest.
+6. **Famical-Quelle hinzufügen:** In SideStore **Sources → +** wählen, `https://schdief.github.io/famical/altstore-source.json` einfügen und die Quelle hinzufügen. Öffne **Famical** in der Quelle und tippe auf **Installieren**.
+7. **Famical einrichten:** Starte Famical und tippe **Verbinden**, um Zugriff auf Apple Kalender und Erinnerungen zu erlauben. Den Standortzugriff kannst du optional für den Mini-Wetterbericht erlauben. Über das Zahnrad lassen sich Kalender, Standardpersonen, Ansicht und Zeitraum einstellen.
+8. **Updates und 7-Tage-Refresh:** Schalte LocalDevVPN ein, öffne **SideStore → My Apps** und ziehe die Liste zum Aktualisieren nach unten. Tippe bei Famical auf **Update** oder auf **Refresh All**. Bei kostenlosen Apple-Accounts müssen Apps spätestens alle 7 Tage erneuert werden. Optional lässt sich **Refresh All** über eine Kurzbefehle-Automation regelmäßig anstoßen.
+
+### Andere Installationswege
+
+- **AltStore Classic:** Quelle über **Browse → Sources → +** hinzufügen und Famical daraus installieren. Alternativ `Famical.ipa` aus den Releases in AltStore importieren.
+- **TrollStore:** `Famical.ipa` laden, im Teilen-Menü TrollStore auswählen und installieren (nur auf unterstützten iOS/iPadOS-Versionen).

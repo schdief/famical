@@ -27,6 +27,53 @@ struct FamicalItem: Identifiable, Equatable {
     var isReminder: Bool
     var isCompleted: Bool = false
     var calendarTitle: String = ""
+
+    var isBirthday: Bool {
+        !isReminder &&
+        (title.localizedCaseInsensitiveContains("geburtstag") ||
+         calendarTitle.localizedCaseInsensitiveContains("geburtstag"))
+    }
+
+    var isMultiDay: Bool {
+        let effectiveEnd = end > start ? end.addingTimeInterval(-1) : start
+        return !Calendar.famical.isDate(start, inSameDayAs: effectiveEnd)
+    }
+
+    func occurs(on day: Date, calendar: Calendar = .famical) -> Bool {
+        let dayStart = calendar.startOfDay(for: day)
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else {
+            return false
+        }
+        guard end > start else {
+            return calendar.isDate(start, inSameDayAs: day)
+        }
+        return start < dayEnd && end > dayStart
+    }
+
+    func multiDayProgress(on day: Date, calendar: Calendar = .famical) -> (dayIndex: Int, totalDays: Int)? {
+        guard isMultiDay, occurs(on: day, calendar: calendar) else { return nil }
+        let effectiveEnd = end > start ? end.addingTimeInterval(-1) : start
+        let firstDay = calendar.startOfDay(for: start)
+        let lastDay = calendar.startOfDay(for: effectiveEnd)
+        let requestedDay = calendar.startOfDay(for: day)
+        guard let totalDays = calendar.dateComponents([.day], from: firstDay, to: lastDay).day,
+              let dayIndex = calendar.dateComponents([.day], from: firstDay, to: requestedDay).day else {
+            return nil
+        }
+        return (dayIndex + 1, totalDays + 1)
+    }
+
+    func isPast(at now: Date, calendar: Calendar = .famical) -> Bool {
+        guard !isReminder else { return false }
+        if isBirthday || allDay {
+            let effectiveEnd = end > start ? end.addingTimeInterval(-1) : start
+            return calendar.startOfDay(for: effectiveEnd) < calendar.startOfDay(for: now)
+        }
+        if end <= start {
+            return start < now
+        }
+        return end <= now
+    }
 }
 
 enum CalendarRange: String, CaseIterable, Identifiable, Equatable {
@@ -105,9 +152,12 @@ enum PersonMatcher {
             }
         }
         if matches.contains("all") { return ["all"] }
-        if !matches.isEmpty { return matches }
         let validDefaults = defaults.filter { id in members.contains(where: { $0.id == id }) }
-        return validDefaults.isEmpty ? ["all"] : validDefaults
+        if !matches.isEmpty {
+            let combined = Set(matches + validDefaults.filter { $0 != "all" })
+            return members.map(\.id).filter { combined.contains($0) && $0 != "all" }
+        }
+        return validDefaults.isEmpty ? ["all"] : members.map(\.id).filter { validDefaults.contains($0) }
     }
 
     private static func containsToken(_ token: String, in text: String) -> Bool {
@@ -118,6 +168,81 @@ enum PersonMatcher {
             return false
         }
         return expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+}
+
+enum TimeRangeFormatter {
+    static func format(start: Date, end: Date, calendar: Calendar = .famical) -> String {
+        let startText = time(start, calendar: calendar)
+        guard start != end else { return startText }
+        return "\(startText)–\(time(end, calendar: calendar))"
+    }
+
+    static func format(_ item: FamicalItem, on day: Date, calendar: Calendar = .famical) -> String? {
+        guard let progress = item.multiDayProgress(on: day, calendar: calendar) else {
+            return format(start: item.start, end: item.end, calendar: calendar)
+        }
+        if item.allDay {
+            return "Tag \(progress.dayIndex)/\(progress.totalDays) · Ganztägig"
+        }
+        if progress.dayIndex == 1 {
+            return "Tag \(progress.dayIndex)/\(progress.totalDays) · ab \(time(item.start, calendar: calendar))"
+        }
+        let effectiveEnd = item.end > item.start ? item.end.addingTimeInterval(-1) : item.start
+        let lastDay = calendar.startOfDay(for: effectiveEnd)
+        if calendar.isDate(day, inSameDayAs: lastDay) {
+            return "Tag \(progress.dayIndex)/\(progress.totalDays) · bis \(time(item.end, calendar: calendar))"
+        }
+        return "Tag \(progress.dayIndex)/\(progress.totalDays) · Ganztägig"
+    }
+
+    private static func time(_ date: Date, calendar: Calendar) -> String {
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        let hour = components.hour ?? 0
+        let minute = components.minute ?? 0
+        return minute == 0 ? "\(hour)" : String(format: "%d:%02d", hour, minute)
+    }
+}
+
+enum NowDivider {
+    static func insertionIndex(in events: [FamicalItem], at now: Date) -> Int {
+        events.filter { $0.isPast(at: now) }.count
+    }
+}
+
+enum WeatherConditionKind: Equatable {
+    case sun
+    case cloud
+    case rain
+    case snow
+    case storm
+}
+
+struct WeatherCondition: Equatable {
+    let symbol: String
+    let kind: WeatherConditionKind
+}
+
+enum WeatherCode {
+    static func condition(for code: Int) -> WeatherCondition {
+        switch code {
+        case 0:
+            return WeatherCondition(symbol: "sun.max.fill", kind: .sun)
+        case 1, 2:
+            return WeatherCondition(symbol: "cloud.sun.fill", kind: .sun)
+        case 3:
+            return WeatherCondition(symbol: "cloud.fill", kind: .cloud)
+        case 45, 48:
+            return WeatherCondition(symbol: "cloud.fog.fill", kind: .cloud)
+        case 51...67, 80...82:
+            return WeatherCondition(symbol: "cloud.rain.fill", kind: .rain)
+        case 71...77, 85...86:
+            return WeatherCondition(symbol: "snowflake", kind: .snow)
+        case 95, 96, 99:
+            return WeatherCondition(symbol: "cloud.bolt.rain.fill", kind: .storm)
+        default:
+            return WeatherCondition(symbol: "cloud.fill", kind: .cloud)
+        }
     }
 }
 

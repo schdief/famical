@@ -7,6 +7,7 @@ struct CalendarHomeView: View {
     @EnvironmentObject private var eventKit: EventKitService
     @EnvironmentObject private var updates: UpdateService
     @EnvironmentObject private var model: CalendarViewModel
+    @EnvironmentObject private var weather: WeatherService
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
     @State private var checkedReminderID: String?
@@ -69,6 +70,7 @@ struct CalendarHomeView: View {
                     .environmentObject(eventKit)
                     .environmentObject(updates)
                     .environmentObject(model)
+                    .environmentObject(weather)
             }
             .onReceive(ticker) { _ in model.tick() }
             .onReceive(eventChanges) { _ in refresh() }
@@ -78,6 +80,7 @@ struct CalendarHomeView: View {
             .onChange(of: model.selectedRange) {
                 preferences.value.dateRange = $0.rawValue
                 refresh()
+                weather.refresh()
             }
             .onChange(of: model.selectedDisplay) { preferences.value.defaultView = $0.rawValue }
             .onChange(of: preferences.value.dateRange) { value in
@@ -95,6 +98,7 @@ struct CalendarHomeView: View {
                     model.selectedDisplay = display
                 }
                 refresh()
+                weather.refresh()
             }
         }
         .navigationViewStyle(.stack)
@@ -138,7 +142,7 @@ struct CalendarHomeView: View {
                 .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
-            Button(action: refresh) {
+            Button(action: manualRefresh) {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 28, height: 28)
@@ -231,8 +235,19 @@ struct CalendarHomeView: View {
     }
 
     private func dayColumn(_ date: Date, items: [FamicalItem], today: Bool) -> some View {
-        let dayItems = items.filter { Calendar.famical.isDate($0.start, inSameDayAs: date) && !$0.isReminder }
-            .sorted { $0.start < $1.start }
+        let occurringItems = items.filter { !$0.isReminder && $0.occurs(on: date) }
+        let birthdays = occurringItems.filter(\.isBirthday)
+        let dayItems = occurringItems.filter { !$0.isBirthday }
+        let spanning = dayItems.filter(\.isMultiDay).sorted { $0.start < $1.start }
+        let regularEvents = dayItems.filter { !$0.isMultiDay }
+        let allDayEvents = regularEvents.filter(\.allDay).sorted { $0.start < $1.start }
+        let timedEvents = regularEvents.filter { !$0.allDay }.sorted { lhs, rhs in
+            let lhsIsPast = lhs.isPast(at: model.now)
+            let rhsIsPast = rhs.isPast(at: model.now)
+            if lhsIsPast != rhsIsPast { return lhsIsPast }
+            return lhs.start < rhs.start
+        }
+        let nowDividerIndex = NowDivider.insertionIndex(in: timedEvents, at: model.now)
         let todayStart = Calendar.famical.startOfDay(for: model.now)
         let reminders = items.filter { item in
             guard item.isReminder else { return false }
@@ -248,20 +263,34 @@ struct CalendarHomeView: View {
                     Text(date.formatted(.dateTime.day())).font(.title2.bold())
                 }
                 Spacer(minLength: 3)
-                if today { Text(model.now, style: .time).font(.caption.bold()).foregroundColor(.orange) }
+                if today { weatherBadge }
             }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(today ? Color.orange.opacity(0.12) : Color.clear)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 6) {
+                    ForEach(birthdays) { item in itemCard(item, compact: true, day: date) }
+                    ForEach(spanning) { item in itemCard(item, compact: true, day: date) }
+                    ForEach(allDayEvents) { item in itemCard(item, compact: true, day: date) }
                     if today && !reminders.isEmpty {
                         Text("ERINNERUNGEN").font(.caption2.weight(.heavy)).foregroundColor(.secondary)
-                        ForEach(reminders) { item in itemCard(item, compact: true) }
+                        ForEach(reminders) { item in itemCard(item, compact: true, day: date) }
+                    } else if !today && !reminders.isEmpty {
+                        Text("ERINNERUNGEN").font(.caption2.weight(.heavy)).foregroundColor(.secondary)
+                        ForEach(reminders) { item in itemCard(item, compact: true, day: date) }
                     }
-                    if dayItems.isEmpty && reminders.isEmpty {
+                    if dayItems.isEmpty && reminders.isEmpty && birthdays.isEmpty {
                         Text("Keine Termine").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity).padding(.top, 22)
                     }
-                    let nextItemID = today ? dayItems.first(where: { $0.start >= model.now })?.id : nil
-                    ForEach(dayItems) { item in itemCard(item, compact: false, next: item.id == nextItemID) }
+                    let nextItemID = today ? timedEvents.first(where: { !$0.isPast(at: model.now) })?.id : nil
+                    ForEach(0...timedEvents.count, id: \.self) { index in
+                        if today && index == nowDividerIndex {
+                            nowDivider
+                        }
+                        if index < timedEvents.count {
+                            let item = timedEvents[index]
+                            itemCard(item, compact: false, next: item.id == nextItemID, day: date)
+                        }
+                    }
                 }.padding(7)
             }
         }
@@ -278,6 +307,10 @@ struct CalendarHomeView: View {
                     let rowItems = items.filter { item in
                         item.memberIDs.contains(member.id) &&
                         (preferences.value.showSharedEventsInPeopleRows || !item.memberIDs.contains("all") && item.memberIDs.count == 1)
+                    }.sorted { lhs, rhs in
+                        if lhs.isBirthday != rhs.isBirthday { return lhs.isBirthday }
+                        if lhs.isMultiDay != rhs.isMultiDay { return lhs.isMultiDay }
+                        return lhs.start < rhs.start
                     }
                     matrixRow(title: member.name, color: member.color, date: nil, items: rowItems, days: model.visibleDays)
                 }
@@ -297,8 +330,8 @@ struct CalendarHomeView: View {
                     if title == "Alle" {
                         Text(model.formatShortDay(day)).font(.caption2.weight(.bold)).foregroundColor(.secondary)
                     }
-                    ForEach(items.filter { Calendar.famical.isDate($0.start, inSameDayAs: day) && !$0.isReminder }) { item in
-                        itemCard(item, compact: true)
+                    ForEach(items.filter { !$0.isReminder && $0.occurs(on: day) }) { item in
+                        itemCard(item, compact: true, day: day)
                     }
                 }.frame(width: 142, alignment: .topLeading).frame(minHeight: 84, alignment: .topLeading).padding(5)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1) }
@@ -319,17 +352,27 @@ struct CalendarHomeView: View {
                     }
                 }
                 ForEach(Array(model.visibleDays.enumerated()), id: \.offset) { _, day in
-                    let dayItems = items.filter { Calendar.famical.isDate($0.start, inSameDayAs: day) && !$0.isReminder && !$0.allDay }
+                    let dayItems = items.filter {
+                        !$0.isReminder && !$0.allDay && !$0.isMultiDay && $0.occurs(on: day)
+                    }
+                    let spanning = items.filter { !$0.isReminder && $0.isMultiDay && $0.occurs(on: day) }
+                        .sorted { lhs, rhs in
+                            if lhs.isBirthday != rhs.isBirthday { return lhs.isBirthday }
+                            return lhs.start < rhs.start
+                        }
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(model.formatWeekday(day, abbreviated: true)).font(.caption)
                             Text(day.formatted(.dateTime.day())).font(.headline)
+                            ForEach(spanning) { item in itemCard(item, compact: true, day: day) }
                             let pinned = items.filter {
-                                (Calendar.famical.isDate($0.start, inSameDayAs: day) && ($0.isReminder || $0.allDay)) ||
-                                ($0.isReminder && Calendar.famical.isDate(day, inSameDayAs: model.now) && $0.start < Calendar.famical.startOfDay(for: model.now))
+                                !$0.isReminder && !$0.isMultiDay && ($0.allDay && $0.occurs(on: day))
+                            } + items.filter {
+                                $0.isReminder && (Calendar.famical.isDate($0.start, inSameDayAs: day) ||
+                                    Calendar.famical.isDate(day, inSameDayAs: model.now) && $0.start < Calendar.famical.startOfDay(for: model.now))
                             }
-                            ForEach(pinned.prefix(2)) { item in itemCard(item, compact: true) }
-                        }.frame(width: 155, height: 62, alignment: .topLeading).padding(.horizontal, 5)
+                            ForEach(pinned.prefix(2)) { item in itemCard(item, compact: true, day: day) }
+                        }.frame(width: 155, minHeight: 62, alignment: .topLeading).padding(.horizontal, 5)
                         ZStack(alignment: .topLeading) {
                             VStack(spacing: 0) {
                                 ForEach(bounds.startHour..<bounds.endHour, id: \.self) { _ in
@@ -341,7 +384,7 @@ struct CalendarHomeView: View {
                                 let hour = Calendar.famical.component(.hour, from: item.start)
                                 let minute = Calendar.famical.component(.minute, from: item.start)
                                 let duration = max(0.5, item.end.timeIntervalSince(item.start) / 3600)
-                                itemCard(item, compact: true)
+                                itemCard(item, compact: true, day: day)
                                     .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
                                     .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
                             }
@@ -361,8 +404,12 @@ struct CalendarHomeView: View {
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
     }
 
-    private func itemCard(_ item: FamicalItem, compact: Bool, next: Bool = false) -> some View {
-        let primary = preferences.value.members.first(where: { item.memberIDs.contains($0.id) })?.color ?? "#4A8D87"
+    private func itemCard(_ item: FamicalItem, compact: Bool, next: Bool = false, day: Date? = nil) -> some View {
+        let primaryID = item.memberIDs.contains("all") ? "all" : item.memberIDs.first
+        let primary = preferences.value.members.first(where: { $0.id == primaryID })?.color ?? "#4A8D87"
+        let hasSingleColor = item.memberIDs.count <= 1 || item.memberIDs.contains("all")
+        let tileBackground = Color(uiColor: .tertiarySystemGroupedBackground)
+            .overlay(hasSingleColor ? Color(hex: primary).opacity(0.14) : Color.clear)
         return HStack(alignment: .top, spacing: 6) {
             if item.isReminder {
                 Button {
@@ -386,11 +433,20 @@ struct CalendarHomeView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    if item.allDay && !item.isReminder {
+                    if item.isBirthday {
+                        birthdayCakeIcon
+                    }
+                    if item.isMultiDay && !item.isReminder,
+                       let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
+                        Text(timeLabel).font(.caption2.bold()).foregroundColor(.secondary)
+                    } else if item.allDay && !item.isReminder {
                         Text("GANZTÄGIG").font(.system(size: 8, weight: .heavy)).foregroundColor(.secondary)
                     }
-                    if !item.allDay && !item.isReminder { Text(model.formatTime(item.start)).font(.caption2.bold()).foregroundColor(.secondary) }
-                    if item.start <= model.now && item.end >= model.now && !item.isReminder && !item.allDay {
+                    if !item.isMultiDay && !item.allDay && !item.isReminder,
+                       let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
+                        Text(timeLabel).font(.caption2.bold()).foregroundColor(.secondary)
+                    }
+                    if !item.isPast(at: model.now) && item.start <= model.now && item.end > model.now && !item.isReminder && !item.allDay {
                         Text("JETZT").font(.system(size: 8, weight: .heavy)).foregroundColor(.white).padding(.horizontal, 4)
                             .background(Color.orange).clipShape(Capsule())
                     } else if next {
@@ -412,9 +468,19 @@ struct CalendarHomeView: View {
         }
         .padding(7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground))
-        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1).fill(Color(hex: primary)).frame(width: 3) }
-        .cornerRadius(8)
+        .background(tileBackground)
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color(hex: primary).opacity(hasSingleColor ? 0.3 : 0), lineWidth: 1)
+        }
+        .overlay(alignment: .leading) {
+            if !hasSingleColor {
+                RoundedRectangle(cornerRadius: 1).fill(Color(hex: primary)).frame(width: 3)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .saturation(item.isPast(at: model.now) ? 0.3 : 1)
+        .opacity(item.isPast(at: model.now) ? 0.48 : 1)
     }
 
     private func filteredItems(_ items: [FamicalItem]) -> [FamicalItem] {
@@ -424,6 +490,84 @@ struct CalendarHomeView: View {
 
     private func refresh() {
         model.refresh(eventKit: eventKit, preferences: preferences.value, updates: updates)
+        weather.refresh()
+    }
+
+    private func manualRefresh() {
+        model.refresh(eventKit: eventKit, preferences: preferences.value, updates: updates)
+        weather.refresh(force: true)
+    }
+
+    @ViewBuilder private var weatherBadge: some View {
+        if let forecast = weather.forecast {
+            VStack(spacing: 0) {
+                Image(systemName: forecast.condition.symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(weatherColor(forecast.condition.kind))
+                Text("\(Int(forecast.maximumTemperature.rounded()))°")
+                    .font(.caption2.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundColor(.primary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Heutiges Wetter: \(Int(forecast.maximumTemperature.rounded())) Grad")
+        } else {
+            Button {
+                if weather.authorizationStatus == .denied || weather.authorizationStatus == .restricted {
+                    openAppSettings()
+                } else {
+                    weather.requestPermission()
+                }
+            } label: {
+                VStack(spacing: 1) {
+                    if weather.isLoading {
+                        ProgressView().scaleEffect(0.7)
+                    } else {
+                        Image(systemName: weather.errorMessage == nil ? "location" : "cloud.slash")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    Text("Wetter").font(.system(size: 8, weight: .medium))
+                }
+                .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(weather.authorizationStatus == .denied ? "Standort-Einstellungen öffnen" : "Standort für Wetter erlauben")
+        }
+    }
+
+    private var birthdayCakeIcon: some View {
+        Group {
+            if #available(iOS 16.0, *) {
+                Image(systemName: "birthday.cake.fill")
+            } else {
+                Text("🎂")
+            }
+        }
+        .font(.caption2)
+        .accessibilityLabel("Geburtstag")
+    }
+
+    private func weatherColor(_ kind: WeatherConditionKind) -> Color {
+        switch kind {
+        case .sun: return .orange
+        case .cloud: return .secondary
+        case .rain: return .blue
+        case .snow: return .cyan
+        case .storm: return .purple
+        }
+    }
+
+    private var nowDivider: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Color.orange).frame(width: 6, height: 6)
+            Text(model.formatTime(model.now))
+                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                .foregroundColor(.orange)
+            Rectangle().fill(Color.orange.opacity(0.85)).frame(height: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Jetzt, \(model.formatTime(model.now))")
+        .padding(.vertical, 1)
     }
 
     private func openStore(_ url: String) {

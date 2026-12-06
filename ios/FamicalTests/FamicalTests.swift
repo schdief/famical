@@ -12,6 +12,11 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(PersonMatcher.match(text: "Frau Müller", members: members), ["mama"])
         XCTAssertEqual(PersonMatcher.match(text: "Alle: Ausflug", members: members), ["all"])
         XCTAssertEqual(PersonMatcher.match(text: "Schwimmkurs", members: members, defaults: ["keno"]), ["keno"])
+        XCTAssertEqual(PersonMatcher.match(text: "Adrian Allergiespritze", members: members, defaults: ["mama"]), ["adrian", "mama"])
+        XCTAssertEqual(PersonMatcher.match(text: "Papa passt auf Keno auf", members: members, defaults: ["papa"]), ["keno", "papa"])
+        XCTAssertEqual(PersonMatcher.match(text: "Adrian Fußball", members: members, defaults: ["all"]), ["adrian"])
+        XCTAssertEqual(PersonMatcher.match(text: "Zahnarzt", members: members, defaults: ["mama"]), ["mama"])
+        XCTAssertEqual(PersonMatcher.match(text: "Ausflug", members: members, defaults: ["all"]), ["all"])
     }
 
     func testDateWindowsUseRollingRangesAndMondayWeekStart() throws {
@@ -81,5 +86,117 @@ final class FamicalTests: XCTestCase {
         older.removeValue(forKey: "showUndatedReminders")
         let decoded = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: older))
         XCTAssertFalse(decoded.showUndatedReminders)
+    }
+
+    func testBirthdayDetectionUsesTitleOrCalendarNameButNotReminders() {
+        let start = Date()
+        let titleBirthday = FamicalItem(id: "b1", title: "Lenas Geburtstag", notes: "", start: start, end: start, allDay: true, memberIDs: ["all"], isReminder: false)
+        let calendarBirthday = FamicalItem(id: "b2", title: "Lena", notes: "", start: start, end: start, allDay: true, memberIDs: ["all"], isReminder: false, calendarTitle: "Geburtstage")
+        let reminder = FamicalItem(id: "r1", title: "Geburtstag feiern", notes: "", start: start, end: start, allDay: true, memberIDs: ["all"], isReminder: true)
+        XCTAssertTrue(titleBirthday.isBirthday)
+        XCTAssertTrue(calendarBirthday.isBirthday)
+        XCTAssertFalse(reminder.isBirthday)
+    }
+
+    func testMultiDayOccurrenceAndProgressRespectExclusiveMidnightEnd() throws {
+        let calendar = Calendar.famical
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: 18)))
+        let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 9)))
+        let item = FamicalItem(id: "multi", title: "Besuch", notes: "", start: start, end: midnight, allDay: false, memberIDs: ["all"], isReminder: false)
+        let day6 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6)))
+        let day7 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 7)))
+        let day8 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 8)))
+        let day9 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 9)))
+        XCTAssertTrue(item.isMultiDay)
+        XCTAssertTrue(item.occurs(on: day6))
+        XCTAssertTrue(item.occurs(on: day7))
+        XCTAssertTrue(item.occurs(on: day8))
+        XCTAssertFalse(item.occurs(on: day9))
+        XCTAssertEqual(item.multiDayProgress(on: day6)?.dayIndex, 1)
+        XCTAssertEqual(item.multiDayProgress(on: day6)?.totalDays, 3)
+        XCTAssertEqual(item.multiDayProgress(on: day7)?.dayIndex, 2)
+        XCTAssertEqual(item.multiDayProgress(on: day8)?.dayIndex, 3)
+        XCTAssertNil(item.multiDayProgress(on: day9))
+        XCTAssertEqual(TimeRangeFormatter.format(item, on: day6), "Tag 1/3 · ab 18")
+        XCTAssertEqual(TimeRangeFormatter.format(item, on: day7), "Tag 2/3 · Ganztägig")
+
+        let endAt14 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 8, hour: 14)))
+        let timedMultiDay = FamicalItem(id: "timed-multi", title: "Reise", notes: "", start: start, end: endAt14, allDay: false, memberIDs: ["all"], isReminder: false)
+        XCTAssertEqual(TimeRangeFormatter.format(timedMultiDay, on: day8), "Tag 3/3 · bis 14")
+
+        let inclusiveEnd = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 8, hour: 23, minute: 59, second: 59)))
+        let throughEndOfDay = FamicalItem(id: "inclusive", title: "Besuch", notes: "", start: start, end: inclusiveEnd, allDay: false, memberIDs: ["all"], isReminder: false)
+        XCTAssertTrue(throughEndOfDay.occurs(on: day8))
+        XCTAssertEqual(throughEndOfDay.multiDayProgress(on: day8)?.totalDays, 3)
+    }
+
+    func testSingleDayOccurrenceIncludesInclusiveEndButNotNextDayMidnight() throws {
+        let calendar = Calendar.famical
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: 9)))
+        let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 7)))
+        let day6 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6)))
+        let day7 = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 7)))
+        let item = FamicalItem(id: "midnight", title: "Termin", notes: "", start: start, end: midnight, allDay: false, memberIDs: ["all"], isReminder: false)
+        XCTAssertTrue(item.occurs(on: day6))
+        XCTAssertFalse(item.occurs(on: day7))
+        XCTAssertFalse(item.isMultiDay)
+    }
+
+    func testTimeRangeFormatterOmitsUnnecessaryZeroes() throws {
+        let calendar = Calendar.famical
+        func date(_ hour: Int, _ minute: Int = 0) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: hour, minute: minute)))
+        }
+        XCTAssertEqual(TimeRangeFormatter.format(start: try date(9), end: try date(10)), "9–10")
+        XCTAssertEqual(TimeRangeFormatter.format(start: try date(9, 15), end: try date(10)), "9:15–10")
+        XCTAssertEqual(TimeRangeFormatter.format(start: try date(9), end: try date(10, 30)), "9–10:30")
+        XCTAssertEqual(TimeRangeFormatter.format(start: try date(15, 30), end: try date(16, 30)), "15:30–16:30")
+        XCTAssertEqual(TimeRangeFormatter.format(start: try date(9), end: try date(9)), "9")
+    }
+
+    func testWeatherCodeMappingCoversMainConditions() {
+        XCTAssertEqual(WeatherCode.condition(for: 0), WeatherCondition(symbol: "sun.max.fill", kind: .sun))
+        XCTAssertEqual(WeatherCode.condition(for: 2), WeatherCondition(symbol: "cloud.sun.fill", kind: .sun))
+        XCTAssertEqual(WeatherCode.condition(for: 3), WeatherCondition(symbol: "cloud.fill", kind: .cloud))
+        XCTAssertEqual(WeatherCode.condition(for: 48), WeatherCondition(symbol: "cloud.fog.fill", kind: .cloud))
+        XCTAssertEqual(WeatherCode.condition(for: 61), WeatherCondition(symbol: "cloud.rain.fill", kind: .rain))
+        XCTAssertEqual(WeatherCode.condition(for: 86), WeatherCondition(symbol: "snowflake", kind: .snow))
+        XCTAssertEqual(WeatherCode.condition(for: 99), WeatherCondition(symbol: "cloud.bolt.rain.fill", kind: .storm))
+    }
+
+    func testPastStateForTimedAllDayBirthdayAndReminderItems() throws {
+        let calendar = Calendar.famical
+        func at(_ hour: Int, _ minute: Int = 0, day: Int = 6) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: day, hour: hour, minute: minute)))
+        }
+        let now = try at(12)
+        func item(_ id: String, start: Date, end: Date, allDay: Bool = false, reminder: Bool = false, title: String = "Termin") -> FamicalItem {
+            FamicalItem(id: id, title: title, notes: "", start: start, end: end, allDay: allDay, memberIDs: ["all"], isReminder: reminder)
+        }
+        XCTAssertTrue(item("past", start: try at(9), end: try at(10)).isPast(at: now))
+        XCTAssertFalse(item("ongoing", start: try at(11), end: try at(13)).isPast(at: now))
+        XCTAssertFalse(item("upcoming", start: try at(13), end: try at(14)).isPast(at: now))
+        XCTAssertFalse(item("all-day", start: try at(0), end: try at(0, day: 7), allDay: true).isPast(at: now))
+        XCTAssertFalse(item("birthday", start: try at(0), end: try at(0, day: 7), allDay: true, title: "Geburtstag").isPast(at: now))
+        XCTAssertFalse(item("reminder", start: try at(8), end: try at(8), reminder: true).isPast(at: now))
+        XCTAssertTrue(item("invalid-duration-past", start: try at(11), end: try at(10)).isPast(at: now))
+        XCTAssertFalse(item("invalid-duration-future", start: try at(13), end: try at(12)).isPast(at: now))
+    }
+
+    func testNowDividerInsertionIndexAfterPastEvents() throws {
+        let calendar = Calendar.famical
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: 12)))
+        func event(_ id: String, startHour: Int, endHour: Int) throws -> FamicalItem {
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: startHour)))
+            let end = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: endHour)))
+            return FamicalItem(id: id, title: id, notes: "", start: start, end: end, allDay: false, memberIDs: ["all"], isReminder: false)
+        }
+        let past = try event("past", startHour: 8, endHour: 9)
+        let ongoing = try event("ongoing", startHour: 11, endHour: 13)
+        let upcoming = try event("upcoming", startHour: 14, endHour: 15)
+        XCTAssertEqual(NowDivider.insertionIndex(in: [past, ongoing, upcoming], at: now), 1)
+        XCTAssertEqual(NowDivider.insertionIndex(in: [ongoing, upcoming], at: now), 0)
+        XCTAssertEqual(NowDivider.insertionIndex(in: [past], at: now), 1)
+        XCTAssertEqual(NowDivider.insertionIndex(in: [], at: now), 0)
     }
 }

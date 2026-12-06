@@ -119,8 +119,8 @@ final class EventKitService: ObservableObject {
         let enabledSources = sources.filter { !preferences.disabledSourceIDs.contains($0.id) }
         let eventCalendars = hasCalendarAccess ? enabledSources.filter { $0.kind == .event }.map(\.calendar) : []
         let reminderCalendars = hasRemindersAccess ? enabledSources.filter { $0.kind == .reminder }.map(\.calendar) : []
-        let eventPredicate = store.predicateForEvents(withStart: window.start.addingTimeInterval(-2 * 86400),
-                                                       end: window.end.addingTimeInterval(2 * 86400),
+        let eventPredicate = store.predicateForEvents(withStart: window.start,
+                                                       end: window.end,
                                                        calendars: eventCalendars)
         let events: [FamicalItem] = eventCalendars.isEmpty ? [] : store.events(matching: eventPredicate).map { event in
             makeItem(id: event.eventIdentifier ?? UUID().uuidString,

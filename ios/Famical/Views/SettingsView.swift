@@ -1,11 +1,13 @@
 import SwiftUI
 import UIKit
+import CoreLocation
 
 struct SettingsView: View {
     @EnvironmentObject private var preferences: PreferencesStore
     @EnvironmentObject private var eventKit: EventKitService
     @EnvironmentObject private var updates: UpdateService
     @EnvironmentObject private var model: CalendarViewModel
+    @EnvironmentObject private var weather: WeatherService
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -13,6 +15,7 @@ struct SettingsView: View {
             Form {
                 viewSection
                 calendarSection
+                weatherSection
                 familySection
                 displaySection
                 updateSection
@@ -27,6 +30,41 @@ struct SettingsView: View {
             .onAppear { eventKit.refreshAuthorizationState() }
         }
         .navigationViewStyle(.stack)
+    }
+
+    private var weatherSection: some View {
+        Section(header: Text("Wetter & Standort")) {
+            Text(weather.statusDescription)
+                .font(.footnote).foregroundColor(.secondary)
+            if let error = weather.errorMessage {
+                Text(error).font(.footnote).foregroundColor(.red)
+            }
+            Button {
+                switch weather.authorizationStatus {
+                case .authorizedAlways, .authorizedWhenInUse:
+                    weather.refresh(force: true)
+                case .denied, .restricted:
+                    openAppSettings()
+                default:
+                    weather.requestPermission()
+                }
+            } label: {
+                HStack {
+                    Text(weather.authorizationStatus == .denied || weather.authorizationStatus == .restricted
+                         ? "Einstellungen öffnen"
+                         : weather.authorizationStatus == .authorizedAlways || weather.authorizationStatus == .authorizedWhenInUse
+                            ? "Wetter aktualisieren"
+                            : "Standort erlauben")
+                    Spacer()
+                    if weather.isLoading { ProgressView() }
+                }
+            }
+            if let forecast = weather.forecast {
+                Label("Heute: \(Int(forecast.maximumTemperature.rounded()))°", systemImage: forecast.condition.symbol)
+            }
+            Text("Famical übermittelt Koordinaten an Open-Meteo für die Wettervorhersage und speichert sie nicht selbst.")
+                .font(.caption).foregroundColor(.secondary)
+        }
     }
 
     private var viewSection: some View {

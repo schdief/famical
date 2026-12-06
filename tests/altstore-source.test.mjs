@@ -71,6 +71,7 @@ test('generates an empty versions list before the first iOS release', async () =
   assert.deepEqual(Object.keys(source.apps[0].appPermissions.privacy).sort(), [
     'NSCalendarsFullAccessUsageDescription',
     'NSCalendarsUsageDescription',
+    'NSLocationWhenInUseUsageDescription',
     'NSRemindersFullAccessUsageDescription',
     'NSRemindersUsageDescription'
   ])

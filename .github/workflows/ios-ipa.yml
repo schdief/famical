@@ -75,14 +75,15 @@ jobs:
           test -d "$APP_PATH"
           test -f "$APP_PATH/Famical"
           plutil -lint "$APP_PATH/Info.plist"
-          plutil -convert json -o - "$APP_PATH/Info.plist" | python3 -c '
-          import json, sys
+          plutil -convert json -o - "$APP_PATH/Info.plist" | EXPECTED_VERSION="$VERSION" python3 -c '
+          import json, os, sys
           info = json.load(sys.stdin)
           required = [
               "NSCalendarsUsageDescription",
               "NSRemindersUsageDescription",
               "NSCalendarsFullAccessUsageDescription",
               "NSRemindersFullAccessUsageDescription",
+              "NSLocationWhenInUseUsageDescription",
               "UILaunchScreen",
               "LSApplicationQueriesSchemes",
               "CFBundleDevelopmentRegion",
@@ -93,6 +94,8 @@ jobs:
           missing = [key for key in required if key not in info]
           if missing:
               raise SystemExit("Missing required app Info.plist keys: " + ", ".join(missing))
+          if info.get("CFBundleShortVersionString") != os.environ["EXPECTED_VERSION"]:
+              raise SystemExit("CFBundleShortVersionString does not match the release version.")
           print("Verified required app Info.plist keys: " + ", ".join(required))
           '
           BINARY_DESCRIPTION="$(/usr/bin/file "$APP_PATH/Famical")"
