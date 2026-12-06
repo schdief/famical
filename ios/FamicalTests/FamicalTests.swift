@@ -58,4 +58,28 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(CalendarViewModel().formatWeekday(sunday), "Sonntag")
         XCTAssertEqual(CalendarViewModel().formatWeekday(sunday, abbreviated: true), "So.")
     }
+
+    func testUndatedRemindersFollowPreference() throws {
+        let end = try XCTUnwrap(Calendar.famical.date(from: DateComponents(year: 2025, month: 5, day: 10)))
+        XCTAssertFalse(ReminderDueDate.shouldInclude(nil, before: end, showUndatedReminders: false))
+        XCTAssertTrue(ReminderDueDate.shouldInclude(nil, before: end, showUndatedReminders: true))
+        XCTAssertFalse(ReminderDueDate.shouldInclude(DateComponents(year: 2025, month: 5),
+                                                     before: end,
+                                                     showUndatedReminders: false))
+    }
+
+    func testDateOnlyRemindersAreIncludedByDefault() throws {
+        let end = try XCTUnwrap(Calendar.famical.date(from: DateComponents(year: 2025, month: 5, day: 10)))
+        let dueDate = DateComponents(year: 2025, month: 5, day: 9)
+        XCTAssertNil(dueDate.hour)
+        XCTAssertTrue(ReminderDueDate.shouldInclude(dueDate, before: end, showUndatedReminders: false))
+    }
+
+    func testOlderPreferencesDefaultUndatedReminderSettingToFalse() throws {
+        let current = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppPreferences())) as? [String: Any])
+        var older = current
+        older.removeValue(forKey: "showUndatedReminders")
+        let decoded = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: older))
+        XCTAssertFalse(decoded.showUndatedReminders)
+    }
 }

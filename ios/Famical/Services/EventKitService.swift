@@ -145,12 +145,13 @@ final class EventKitService: ObservableObject {
         store.fetchReminders(matching: allIncompletePredicate) { [weak self] dueReminders in
             guard let self, self.reminderFetchID == fetchID else { return }
             let reminders = Self.unique((dueReminders ?? []).filter { reminder in
-                guard let components = reminder.dueDateComponents,
-                      let dueDate = Calendar.famical.date(from: components) else { return true }
-                return dueDate < window.end
+                ReminderDueDate.shouldInclude(reminder.dueDateComponents,
+                                              before: window.end,
+                                              showUndatedReminders: preferences.showUndatedReminders)
             })
             let mapped = reminders.map { reminder -> FamicalItem in
-                let date = reminder.dueDateComponents.flatMap { Calendar.famical.date(from: $0) } ?? window.start
+                let date = ReminderDueDate.resolve(reminder.dueDateComponents)
+                    ?? Calendar.famical.startOfDay(for: Date())
                 return self.makeItem(id: reminder.calendarItemIdentifier,
                                      title: reminder.title ?? "Erinnerung",
                                      notes: reminder.notes ?? "",

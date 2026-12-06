@@ -185,6 +185,9 @@ struct SettingsView: View {
     private var displaySection: some View {
         Section(header: Text("Anzeige & Wand-Modus")) {
             Toggle("Gemeinsame Termine in Personen-Zeilen anzeigen", isOn: binding(\.showSharedEventsInPeopleRows))
+            Toggle("Erinnerungen ohne Datum anzeigen", isOn: binding(\.showUndatedReminders))
+            Text("Erinnerungen mit Fälligkeitsdatum werden immer angezeigt, auch ohne Uhrzeit.")
+                .font(.footnote).foregroundColor(.secondary)
             Toggle("Display wachhalten", isOn: binding(\.keepScreenAwake))
             Picker("Automatisch aktualisieren", selection: binding(\.refreshMinutes)) {
                 Text("15 Min").tag(15)

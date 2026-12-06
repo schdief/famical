@@ -65,6 +65,26 @@ enum CalendarRange: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
+enum ReminderDueDate {
+    static func resolve(_ components: DateComponents?, calendar: Calendar = .famical) -> Date? {
+        guard let components,
+              components.year != nil,
+              components.month != nil,
+              components.day != nil else {
+            return nil
+        }
+        return calendar.date(from: components)
+    }
+
+    static func shouldInclude(_ components: DateComponents?, before windowEnd: Date,
+                              showUndatedReminders: Bool, calendar: Calendar = .famical) -> Bool {
+        guard let dueDate = resolve(components, calendar: calendar) else {
+            return showUndatedReminders
+        }
+        return dueDate < windowEnd
+    }
+}
+
 extension Calendar {
     static var famical: Calendar {
         var calendar = Calendar(identifier: .gregorian)

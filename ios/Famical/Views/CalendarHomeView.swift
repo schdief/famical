@@ -86,6 +86,7 @@ struct CalendarHomeView: View {
             .onChange(of: preferences.value.defaultView) { value in
                 if let display = CalendarDisplay.allCases.first(where: { $0.rawValue == value }) { model.selectedDisplay = display }
             }
+            .onChange(of: preferences.value.showUndatedReminders) { _ in refresh() }
             .onAppear {
                 if let range = CalendarRange.allCases.first(where: { $0.rawValue == preferences.value.dateRange }) {
                     model.selectedRange = range
@@ -232,7 +233,14 @@ struct CalendarHomeView: View {
     private func dayColumn(_ date: Date, items: [FamicalItem], today: Bool) -> some View {
         let dayItems = items.filter { Calendar.famical.isDate($0.start, inSameDayAs: date) && !$0.isReminder }
             .sorted { $0.start < $1.start }
-        let reminders = today ? items.filter { $0.isReminder && ($0.start <= Calendar.famical.startOfDay(for: model.now) || Calendar.famical.isDate($0.start, inSameDayAs: date)) } : []
+        let todayStart = Calendar.famical.startOfDay(for: model.now)
+        let reminders = items.filter { item in
+            guard item.isReminder else { return false }
+            if today {
+                return item.start < todayStart || Calendar.famical.isDate(item.start, inSameDayAs: date)
+            }
+            return Calendar.famical.isDate(item.start, inSameDayAs: date)
+        }
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
