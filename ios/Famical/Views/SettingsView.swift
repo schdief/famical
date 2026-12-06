@@ -29,23 +29,21 @@ struct SettingsView: View {
 
     private var calendarSection: some View {
         Section(header: Text("Apple Kalender & Erinnerungen")) {
-            HStack {
-                Label(eventKit.accessState == .authorized ? "Verbunden" : eventKit.accessState == .denied ? "Zugriff abgelehnt" : "Nicht verbunden",
-                      systemImage: eventKit.accessState == .authorized ? "checkmark.circle.fill" : "calendar")
-                Spacer()
-                if eventKit.accessState != .authorized {
-                    Button(eventKit.accessState == .denied ? "Einstellungen" : "Verbinden") {
-                        if eventKit.accessState == .denied {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                        } else {
-                            eventKit.requestAccess {}
-                        }
-                    }
-                } else {
-                    Button("Neu laden") { eventKit.loadSources() }
+            permissionRow(title: "Kalender", state: eventKit.calendarAccess)
+            permissionRow(title: "Erinnerungen", state: eventKit.remindersAccess)
+            if eventKit.hasIncompleteAccess {
+                Text("Erlaube Famical den Lesezugriff auf \(eventKit.missingPermissionNames), damit beide Datenarten angezeigt werden.")
+                    .font(.footnote).foregroundColor(.secondary)
+                HStack {
+                    Button("Verbinden") { requestEventKitAccess() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Einstellungen öffnen") { openAppSettings() }
+                        .buttonStyle(.bordered)
                 }
+            } else {
+                Button("Neu laden") { eventKit.loadSources() }
             }
-            if eventKit.accessState == .authorized {
+            if eventKit.hasAnyReadAccess {
                 if eventKit.sources.isEmpty {
                     Text("Keine Kalender oder Erinnerungslisten gefunden.").foregroundColor(.secondary)
                 }
@@ -82,6 +80,27 @@ struct SettingsView: View {
                     .font(.footnote).foregroundColor(.secondary)
             }
         }
+    }
+
+    private func permissionRow(title: String, state: EventKitService.PermissionState) -> some View {
+        HStack {
+            Label(title, systemImage: state.canRead ? "checkmark.circle.fill" : "xmark.circle")
+                .foregroundColor(state.canRead ? .primary : .secondary)
+            Spacer()
+            Text(state.description).font(.caption).foregroundColor(.secondary)
+        }
+    }
+
+    private func requestEventKitAccess() {
+        eventKit.requestAccess { shouldOpenSettings in
+            eventKit.loadSources()
+            if shouldOpenSettings { openAppSettings() }
+        }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 
     private var familySection: some View {

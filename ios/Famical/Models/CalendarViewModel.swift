@@ -62,19 +62,11 @@ final class CalendarViewModel: ObservableObject {
             return
         }
         guard let interval = selectedRange.window(around: selectedDate) else { return }
-        if eventKit.accessState == .authorized {
+        if eventKit.hasAnyReadAccess {
             eventKit.refresh(window: interval, preferences: preferences)
         }
         lastRefreshDate = now
         Task { await updates.check() }
-    }
-
-    func connect(eventKit: EventKitService, preferences: AppPreferences) {
-        eventKit.requestAccess {
-            if let interval = self.selectedRange.window(around: self.selectedDate) {
-                eventKit.refresh(window: interval, preferences: preferences)
-            }
-        }
     }
 
     func demoItems() -> [FamicalItem] {
@@ -94,10 +86,26 @@ final class CalendarViewModel: ObservableObject {
     }
 
     func visibleItems(eventKit: EventKitService, preferences: AppPreferences) -> [FamicalItem] {
-        if preferences.demoMode || eventKit.accessState != .authorized {
+        if preferences.demoMode || !eventKit.hasAnyReadAccess {
             return demoItems()
         }
         return eventKit.items
+    }
+
+    func formatWeekday(_ date: Date, abbreviated: Bool = false) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.timeZone = Calendar.famical.timeZone
+        formatter.dateFormat = abbreviated ? "EE" : "EEEE"
+        return formatter.string(from: date).capitalized
+    }
+
+    func formatShortDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.timeZone = Calendar.famical.timeZone
+        formatter.dateFormat = "EE d."
+        return formatter.string(from: date)
     }
 
     func formatTime(_ date: Date) -> String {

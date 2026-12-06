@@ -75,6 +75,26 @@ jobs:
           test -d "$APP_PATH"
           test -f "$APP_PATH/Famical"
           plutil -lint "$APP_PATH/Info.plist"
+          plutil -convert json -o - "$APP_PATH/Info.plist" | python3 -c '
+          import json, sys
+          info = json.load(sys.stdin)
+          required = [
+              "NSCalendarsUsageDescription",
+              "NSRemindersUsageDescription",
+              "NSCalendarsFullAccessUsageDescription",
+              "NSRemindersFullAccessUsageDescription",
+              "UILaunchScreen",
+              "LSApplicationQueriesSchemes",
+              "CFBundleDevelopmentRegion",
+              "CFBundleLocalizations",
+              "UISupportedInterfaceOrientations",
+              "UISupportedInterfaceOrientations~ipad",
+          ]
+          missing = [key for key in required if key not in info]
+          if missing:
+              raise SystemExit("Missing required app Info.plist keys: " + ", ".join(missing))
+          print("Verified required app Info.plist keys: " + ", ".join(required))
+          '
           BINARY_DESCRIPTION="$(/usr/bin/file "$APP_PATH/Famical")"
           echo "$BINARY_DESCRIPTION"
           case "$BINARY_DESCRIPTION" in

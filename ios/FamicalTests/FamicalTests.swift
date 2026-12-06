@@ -43,4 +43,19 @@ final class FamicalTests: XCTestCase {
         XCTAssertFalse(VersionComparison.isNewer("1.2", than: "1.2.0"))
         XCTAssertFalse(VersionComparison.isNewer("1.0.0", than: "2.0.0"))
     }
+
+    func testCalendarAndReminderPermissionsCanBeGrantedIndependently() {
+        XCTAssertTrue(EventKitService.PermissionState.authorized.canRead)
+        XCTAssertTrue(EventKitService.PermissionState.fullAccess.canRead)
+        XCTAssertFalse(EventKitService.PermissionState.writeOnly.canRead)
+        XCTAssertFalse(EventKitService.PermissionState.denied.canRead)
+    }
+
+    func testWeekdayHeadersUseGermanLocale() throws {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = Calendar.famical.timeZone
+        let sunday = try XCTUnwrap(formatter.date(from: "2025-12-07T12:00:00+01:00"))
+        XCTAssertEqual(CalendarViewModel().formatWeekday(sunday), "Sonntag")
+        XCTAssertEqual(CalendarViewModel().formatWeekday(sunday, abbreviated: true), "So.")
+    }
 }

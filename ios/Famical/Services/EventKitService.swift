@@ -11,12 +11,47 @@ struct CalendarSource: Identifiable {
 }
 
 final class EventKitService: ObservableObject {
-    enum AccessState { case notDetermined, authorized, denied }
+    enum PermissionState: Equatable {
+        case notDetermined
+        case authorized
+        case fullAccess
+        case writeOnly
+        case denied
+        case restricted
 
-    @Published private(set) var accessState: AccessState = .notDetermined
+        var canRead: Bool {
+            self == .authorized || self == .fullAccess
+        }
+
+        var description: String {
+            switch self {
+            case .notDetermined: return "Noch nicht freigegeben"
+            case .authorized, .fullAccess: return "Voller Zugriff"
+            case .writeOnly: return "Nur Schreibzugriff"
+            case .denied: return "Zugriff abgelehnt"
+            case .restricted: return "Durch iOS eingeschränkt"
+            }
+        }
+    }
+
+    @Published private(set) var calendarAccess: PermissionState = .notDetermined
+    @Published private(set) var remindersAccess: PermissionState = .notDetermined
     @Published private(set) var sources: [CalendarSource] = []
     @Published private(set) var items: [FamicalItem] = []
     @Published private(set) var errorMessage: String?
+
+    var hasCalendarAccess: Bool { calendarAccess.canRead }
+    var hasRemindersAccess: Bool { remindersAccess.canRead }
+    var hasAnyReadAccess: Bool { hasCalendarAccess || hasRemindersAccess }
+    var hasFullAccess: Bool { hasCalendarAccess && hasRemindersAccess }
+    var hasIncompleteAccess: Bool { !hasFullAccess }
+
+    var missingPermissionNames: String {
+        var names: [String] = []
+        if !hasCalendarAccess { names.append("Kalender") }
+        if !hasRemindersAccess { names.append("Erinnerungen") }
+        return names.joined(separator: " und ")
+    }
 
     private let store = EKEventStore()
     private var reminderFetchID = UUID()
@@ -31,74 +66,59 @@ final class EventKitService: ObservableObject {
     }
 
     func refreshAuthorizationState() {
-        let events = EKEventStore.authorizationStatus(for: .event)
-        let reminders = EKEventStore.authorizationStatus(for: .reminder)
-        if isAuthorized(events) && isAuthorized(reminders) {
-            accessState = .authorized
-        } else if events == .denied || events == .restricted || reminders == .denied || reminders == .restricted {
-            accessState = .denied
+        calendarAccess = permissionState(for: .event)
+        remindersAccess = permissionState(for: .reminder)
+        if hasFullAccess { errorMessage = nil }
+        if hasAnyReadAccess {
+            loadSources()
         } else {
-            accessState = .notDetermined
+            sources = []
+            items = []
         }
-        if accessState == .authorized { loadSources() }
     }
 
-    func requestAccess(completion: @escaping () -> Void) {
-        let requestReminders: (Bool) -> Void = { [weak self] previousFailure in
+    func requestAccess(completion: @escaping (_ shouldOpenSettings: Bool) -> Void) {
+        requestEventAccessIfNeeded { [weak self] eventError in
             guard let self else { return }
-            let finish: (Bool) -> Void = { failed in
+            self.requestReminderAccessIfNeeded { reminderError in
                 DispatchQueue.main.async {
                     self.refreshAuthorizationState()
-                    self.errorMessage = failed ? "Der Zugriff auf Kalender oder Erinnerungen wurde nicht vollständig erlaubt." : nil
-                    completion()
+                    if let error = eventError ?? reminderError {
+                        self.errorMessage = "Der Zugriff konnte nicht vollständig angefragt werden (\(error.localizedDescription)). Bitte aktiviere Kalender und Erinnerungen in den iOS-Einstellungen."
+                    } else if !self.hasFullAccess {
+                        self.errorMessage = "Für den fehlenden Lesezugriff auf \(self.missingPermissionNames) bitte Famical in den iOS-Einstellungen freigeben."
+                    } else {
+                        self.errorMessage = nil
+                    }
+                    completion(self.hasIncompleteAccess)
                 }
-            }
-            guard EKEventStore.authorizationStatus(for: .reminder) == .notDetermined else {
-                finish(previousFailure)
-                return
-            }
-            if #available(iOS 17.0, *) {
-                self.store.requestFullAccessToReminders { granted, error in
-                    finish(previousFailure || !granted || error != nil)
-                }
-            } else {
-                self.store.requestAccess(to: .reminder) { granted, error in
-                    finish(previousFailure || !granted || error != nil)
-                }
-            }
-        }
-        guard EKEventStore.authorizationStatus(for: .event) == .notDetermined else {
-            requestReminders(false)
-            return
-        }
-        if #available(iOS 17.0, *) {
-            store.requestFullAccessToEvents { granted, error in
-                requestReminders(!granted || error != nil)
-            }
-        } else {
-            store.requestAccess(to: .event) { granted, error in
-                requestReminders(!granted || error != nil)
             }
         }
     }
 
     func loadSources() {
-        guard accessState == .authorized else { return }
-        let eventSources = store.calendars(for: .event).map {
+        guard hasAnyReadAccess else {
+            sources = []
+            return
+        }
+        let eventSources = hasCalendarAccess ? store.calendars(for: .event).map {
             CalendarSource(id: $0.calendarIdentifier, title: $0.title, kind: .event, calendar: $0)
-        }
-        let reminderSources = store.calendars(for: .reminder).map {
+        } : []
+        let reminderSources = hasRemindersAccess ? store.calendars(for: .reminder).map {
             CalendarSource(id: $0.calendarIdentifier, title: $0.title, kind: .reminder, calendar: $0)
-        }
+        } : []
         sources = eventSources + reminderSources
     }
 
     func refresh(window: DateInterval, preferences: AppPreferences) {
-        guard accessState == .authorized else { return }
+        guard hasAnyReadAccess else {
+            items = []
+            return
+        }
         loadSources()
         let enabledSources = sources.filter { !preferences.disabledSourceIDs.contains($0.id) }
-        let eventCalendars = enabledSources.filter { $0.kind == .event }.map(\.calendar)
-        let reminderCalendars = enabledSources.filter { $0.kind == .reminder }.map(\.calendar)
+        let eventCalendars = hasCalendarAccess ? enabledSources.filter { $0.kind == .event }.map(\.calendar) : []
+        let reminderCalendars = hasRemindersAccess ? enabledSources.filter { $0.kind == .reminder }.map(\.calendar) : []
         let eventPredicate = store.predicateForEvents(withStart: window.start.addingTimeInterval(-2 * 86400),
                                                        end: window.end.addingTimeInterval(2 * 86400),
                                                        calendars: eventCalendars)
@@ -146,7 +166,7 @@ final class EventKitService: ObservableObject {
             DispatchQueue.main.async {
                 guard self.reminderFetchID == fetchID else { return }
                 self.items = events + mapped
-                self.errorMessage = nil
+                if self.hasFullAccess { self.errorMessage = nil }
             }
         }
     }
@@ -181,15 +201,70 @@ final class EventKitService: ObservableObject {
                            isCompleted: completed, calendarTitle: sourceTitle)
     }
 
-    private func isAuthorized(_ status: EKAuthorizationStatus) -> Bool {
-        if #available(iOS 17.0, *) { return status == .fullAccess }
-        return status == .authorized
+    private func permissionState(for entityType: EKEntityType) -> PermissionState {
+        let status = EKEventStore.authorizationStatus(for: entityType)
+        if #available(iOS 17.0, *) {
+            switch status {
+            case .notDetermined: return .notDetermined
+            case .restricted: return .restricted
+            case .denied: return .denied
+            case .authorized: return .authorized
+            case .fullAccess: return .fullAccess
+            case .writeOnly: return .writeOnly
+            @unknown default: return .restricted
+            }
+        }
+        switch status {
+        case .notDetermined: return .notDetermined
+        case .restricted: return .restricted
+        case .denied: return .denied
+        case .authorized: return .authorized
+        @unknown default: return .restricted
+        }
+    }
+
+    private func requestEventAccessIfNeeded(completion: @escaping (Error?) -> Void) {
+        guard EKEventStore.authorizationStatus(for: .event) == .notDetermined else {
+            completion(nil)
+            return
+        }
+        if #available(iOS 17.0, *) {
+            store.requestFullAccessToEvents { granted, error in
+                completion(error ?? (granted ? nil : Self.permissionError))
+            }
+        } else {
+            store.requestAccess(to: .event) { granted, error in
+                completion(error ?? (granted ? nil : Self.permissionError))
+            }
+        }
+    }
+
+    private func requestReminderAccessIfNeeded(completion: @escaping (Error?) -> Void) {
+        guard EKEventStore.authorizationStatus(for: .reminder) == .notDetermined else {
+            completion(nil)
+            return
+        }
+        if #available(iOS 17.0, *) {
+            store.requestFullAccessToReminders { granted, error in
+                completion(error ?? (granted ? nil : Self.permissionError))
+            }
+        } else {
+            store.requestAccess(to: .reminder) { granted, error in
+                completion(error ?? (granted ? nil : Self.permissionError))
+            }
+        }
     }
 
     private static func unique(_ reminders: [EKReminder]) -> [EKReminder] {
         var identifiers = Set<String>()
         return reminders.filter { identifiers.insert($0.calendarItemIdentifier).inserted }
     }
+
+    private static let permissionError = NSError(
+        domain: "Famical.EventKit",
+        code: 1,
+        userInfo: [NSLocalizedDescriptionKey: "Die Berechtigung wurde nicht erteilt"]
+    )
 }
 
 extension Notification.Name {

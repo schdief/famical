@@ -8,6 +8,7 @@ struct CalendarHomeView: View {
     @EnvironmentObject private var updates: UpdateService
     @EnvironmentObject private var model: CalendarViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showingSettings = false
     @State private var checkedReminderID: String?
     @State private var checkedReminderItem: FamicalItem?
@@ -27,7 +28,7 @@ struct CalendarHomeView: View {
                 header
                 dateToolbar
                 peopleFilters
-                if eventKit.accessState != .authorized && !preferences.value.demoMode {
+                if eventKit.hasIncompleteAccess && !preferences.value.demoMode {
                     connectBanner
                 }
                 if updates.updateAvailable, let version = updates.latestVersion {
@@ -97,49 +98,107 @@ struct CalendarHomeView: View {
         .navigationViewStyle(.stack)
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "calendar").font(.system(size: 22, weight: .semibold))
-                .foregroundColor(.white).frame(width: 42, height: 42)
-                .background(Color(red: 0.09, green: 0.17, blue: 0.21)).cornerRadius(11)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Famical").font(.system(size: 24, weight: .bold, design: .rounded))
-                Text(model.monthTitle).font(.caption).foregroundColor(.secondary)
+    @ViewBuilder private var header: some View {
+        if horizontalSizeClass == .compact {
+            VStack(spacing: 8) {
+                HStack(spacing: 9) {
+                    brandMark
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Famical").font(.system(size: 22, weight: .bold, design: .rounded))
+                        Text(model.monthTitle).font(.caption).foregroundColor(.secondary)
+                    }
+                    Spacer(minLength: 3)
+                    Text(model.now, style: .time)
+                        .font(.system(size: 19, weight: .semibold, design: .rounded).monospacedDigit())
+                }
+                HStack(spacing: 8) {
+                    Button(action: { preferences.value.darkMode.toggle() }) {
+                        Image(systemName: preferences.value.darkMode ? "sun.max.fill" : "moon.fill")
+                            .frame(width: 42, height: 42)
+                    }
+                    .accessibilityLabel("Design wechseln")
+                    .buttonStyle(.bordered)
+                    Button { showingSettings = true } label: {
+                        Image(systemName: "gearshape").frame(width: 42, height: 42)
+                    }
+                    .accessibilityLabel("Einstellungen")
+                    .buttonStyle(.bordered)
+                    Button(action: refresh) {
+                        Label("Aktualisieren", systemImage: "arrow.clockwise")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(red: 0.09, green: 0.17, blue: 0.21))
+                }
             }
-            Spacer(minLength: 4)
-            Text(model.now, style: .time)
-                .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
-            Button(action: { preferences.value.darkMode.toggle() }) {
-                Image(systemName: preferences.value.darkMode ? "sun.max.fill" : "moon.fill")
-                    .font(.system(size: 17, weight: .semibold)).frame(width: 42, height: 42)
-            }.buttonStyle(.bordered)
-            Button(action: { showingSettings = true }) {
-                Image(systemName: "gearshape").font(.system(size: 18, weight: .semibold)).frame(width: 42, height: 42)
-            }.buttonStyle(.bordered)
-            Button(action: refresh) {
-                Label("Aktualisieren", systemImage: "arrow.clockwise")
-                    .labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold))
+            .padding(.top, 8)
+        } else {
+            HStack(spacing: 10) {
+                brandMark
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Famical").font(.system(size: 24, weight: .bold, design: .rounded))
+                    Text(model.monthTitle).font(.caption).foregroundColor(.secondary)
+                }
+                Spacer(minLength: 4)
+                Text(model.now, style: .time)
+                    .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
+                Button(action: { preferences.value.darkMode.toggle() }) {
+                    Image(systemName: preferences.value.darkMode ? "sun.max.fill" : "moon.fill")
+                        .font(.system(size: 17, weight: .semibold)).frame(width: 42, height: 42)
+                }.buttonStyle(.bordered)
+                Button(action: { showingSettings = true }) {
+                    Image(systemName: "gearshape").font(.system(size: 18, weight: .semibold)).frame(width: 42, height: 42)
+                }.buttonStyle(.bordered)
+                Button(action: refresh) {
+                    Label("Aktualisieren", systemImage: "arrow.clockwise")
+                        .labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.09, green: 0.17, blue: 0.21))
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color(red: 0.09, green: 0.17, blue: 0.21))
+            .padding(.top, 8)
         }
-        .padding(.top, 8)
     }
 
-    private var dateToolbar: some View {
-        HStack(spacing: 8) {
-            Button("‹") { model.moveDate(by: -1) }.font(.title2).frame(width: 40, height: 40).buttonStyle(.bordered)
-            Button("Heute") { model.jumpToToday() }.buttonStyle(.bordered)
-            Button("›") { model.moveDate(by: 1) }.font(.title2).frame(width: 40, height: 40).buttonStyle(.bordered)
-            Picker("Zeitraum", selection: $model.selectedRange) {
-                ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).frame(maxWidth: 280)
-            Spacer()
-            Picker("Ansicht", selection: $model.selectedDisplay) {
-                ForEach(CalendarDisplay.allCases) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).frame(maxWidth: 330)
+    private var brandMark: some View {
+        Image(systemName: "calendar").font(.system(size: 22, weight: .semibold))
+            .foregroundColor(.white).frame(width: 42, height: 42)
+            .background(Color(red: 0.09, green: 0.17, blue: 0.21)).cornerRadius(11)
+    }
+
+    @ViewBuilder private var dateToolbar: some View {
+        if horizontalSizeClass == .compact {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("‹") { model.moveDate(by: -1) }.font(.title2).frame(width: 40, height: 40).buttonStyle(.bordered)
+                    Button("Heute") { model.jumpToToday() }.buttonStyle(.bordered)
+                    Button("›") { model.moveDate(by: 1) }.font(.title2).frame(width: 40, height: 40).buttonStyle(.bordered)
+                    Spacer(minLength: 0)
+                }
+                Picker("Zeitraum", selection: $model.selectedRange) {
+                    ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+                Picker("Ansicht", selection: $model.selectedDisplay) {
+                    ForEach(CalendarDisplay.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+            }
+            .padding(.vertical, 7)
+        } else {
+            HStack(spacing: 8) {
+                Button("‹") { model.moveDate(by: -1) }.font(.title2).frame(width: 40, height: 40).buttonStyle(.bordered)
+                Button("Heute") { model.jumpToToday() }.buttonStyle(.bordered)
+                Button("›") { model.moveDate(by: 1) }.font(.title2).frame(width: 40, height: 40).buttonStyle(.bordered)
+                Picker("Zeitraum", selection: $model.selectedRange) {
+                    ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).frame(maxWidth: 280)
+                Spacer()
+                Picker("Ansicht", selection: $model.selectedDisplay) {
+                    ForEach(CalendarDisplay.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).frame(maxWidth: 330)
+            }
+            .padding(.vertical, 8)
         }
-        .padding(.vertical, 8)
     }
 
     private var peopleFilters: some View {
@@ -157,7 +216,7 @@ struct CalendarHomeView: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer(minLength: 0)
-                if preferences.value.demoMode || eventKit.accessState != .authorized {
+                if preferences.value.demoMode || !eventKit.hasAnyReadAccess {
                     Text("DEMO").font(.caption2.weight(.bold)).padding(.horizontal, 9).padding(.vertical, 6)
                         .background(Color.orange.opacity(0.18)).clipShape(Capsule())
                 }
@@ -166,20 +225,33 @@ struct CalendarHomeView: View {
     }
 
     private var connectBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "calendar.badge.exclamationmark")
-            Text("Apple Kalender & Erinnerungen verbinden").font(.subheadline.weight(.semibold))
-            Spacer()
-            Button(eventKit.accessState == .denied ? "Einstellungen" : "Verbinden") {
-                if eventKit.accessState == .denied {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                } else {
-                    model.connect(eventKit: eventKit, preferences: preferences.value)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar.badge.exclamationmark")
+                Text("Apple-Zugriff unvollständig").font(.subheadline.weight(.semibold))
             }
-                .buttonStyle(.borderedProminent)
+            Text("Bitte Famical Lesezugriff auf \(eventKit.missingPermissionNames) geben.")
+                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 8) {
+                Button("Verbinden") { requestEventKitAccess() }
+                    .buttonStyle(.borderedProminent)
+                Button("Einstellungen öffnen") { openAppSettings() }
+                    .buttonStyle(.bordered)
+            }
         }
         .padding(10).background(Color.orange.opacity(0.15)).cornerRadius(12).padding(.bottom, 7)
+    }
+
+    private func requestEventKitAccess() {
+        eventKit.requestAccess { shouldOpenSettings in
+            refresh()
+            if shouldOpenSettings { openAppSettings() }
+        }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 
     private func updateBanner(version: AltStoreSource.App.Version) -> some View {
@@ -231,7 +303,7 @@ struct CalendarHomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(date.formatted(.dateTime.weekday(.wide)).capitalized).font(.caption).foregroundColor(.secondary)
+                    Text(model.formatWeekday(date)).font(.caption).foregroundColor(.secondary)
                     Text(date.formatted(.dateTime.day())).font(.title2.bold())
                 }
                 Spacer(minLength: 3)
@@ -281,7 +353,7 @@ struct CalendarHomeView: View {
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                 VStack(alignment: .leading, spacing: 4) {
                     if title == "Alle" {
-                        Text(day.formatted(.dateTime.weekday(.abbreviated).day())).font(.caption2.weight(.bold)).foregroundColor(.secondary)
+                        Text(model.formatShortDay(day)).font(.caption2.weight(.bold)).foregroundColor(.secondary)
                     }
                     ForEach(items.filter { Calendar.famical.isDate($0.start, inSameDayAs: day) && !$0.isReminder }) { item in
                         itemCard(item, compact: true)
@@ -308,7 +380,7 @@ struct CalendarHomeView: View {
                     let dayItems = items.filter { Calendar.famical.isDate($0.start, inSameDayAs: day) && !$0.isReminder && !$0.allDay }
                     VStack(spacing: 0) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(day.formatted(.dateTime.weekday(.abbreviated)).capitalized).font(.caption)
+                            Text(model.formatWeekday(day, abbreviated: true)).font(.caption)
                             Text(day.formatted(.dateTime.day())).font(.headline)
                             let pinned = items.filter {
                                 (Calendar.famical.isDate($0.start, inSameDayAs: day) && ($0.isReminder || $0.allDay)) ||
