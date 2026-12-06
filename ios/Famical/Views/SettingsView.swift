@@ -5,11 +5,13 @@ struct SettingsView: View {
     @EnvironmentObject private var preferences: PreferencesStore
     @EnvironmentObject private var eventKit: EventKitService
     @EnvironmentObject private var updates: UpdateService
+    @EnvironmentObject private var model: CalendarViewModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationView {
             Form {
+                viewSection
                 calendarSection
                 familySection
                 displaySection
@@ -25,6 +27,44 @@ struct SettingsView: View {
             .onAppear { eventKit.refreshAuthorizationState() }
         }
         .navigationViewStyle(.stack)
+    }
+
+    private var viewSection: some View {
+        Section(header: Text("Ansicht & Filter")) {
+            Picker("Ansicht", selection: $model.selectedDisplay) {
+                ForEach(CalendarDisplay.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Zeitraum", selection: $model.selectedRange) {
+                ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Personenfilter", selection: $model.selectedPerson) {
+                ForEach(preferences.value.members) { member in
+                    Text(member.name).tag(member.id)
+                }
+            }
+            HStack {
+                Button("‹ Zurück") { model.moveDate(by: -1) }
+                    .lineLimit(1)
+                Button("Heute") { model.jumpToToday() }
+                    .lineLimit(1)
+                Button("Weiter ›") { model.moveDate(by: 1) }
+                    .lineLimit(1)
+            }
+            HStack {
+                Text(model.monthTitle).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(model.selectedRange.rawValue).font(.caption).foregroundColor(.secondary)
+            }
+            Button {
+                model.refresh(eventKit: eventKit, preferences: preferences.value, updates: updates)
+            } label: {
+                Label("Jetzt aktualisieren", systemImage: "arrow.clockwise")
+            }
+            if let last = model.lastRefreshDate {
+                Text("Zuletzt aktualisiert \(last, style: .time)")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+        }
     }
 
     private var calendarSection: some View {
@@ -144,12 +184,6 @@ struct SettingsView: View {
 
     private var displaySection: some View {
         Section(header: Text("Anzeige & Wand-Modus")) {
-            Picker("Standardansicht", selection: binding(\.defaultView)) {
-                ForEach(CalendarDisplay.allCases) { Text($0.rawValue).tag($0.rawValue) }
-            }
-            Picker("Zeitraum", selection: binding(\.dateRange)) {
-                ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0.rawValue) }
-            }
             Toggle("Gemeinsame Termine in Personen-Zeilen anzeigen", isOn: binding(\.showSharedEventsInPeopleRows))
             Toggle("Display wachhalten", isOn: binding(\.keepScreenAwake))
             Picker("Automatisch aktualisieren", selection: binding(\.refreshMinutes)) {
