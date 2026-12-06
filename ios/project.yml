@@ -15,8 +15,6 @@ targets:
       - path: Famical
         excludes:
           - Info.plist
-    info:
-      path: Famical/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.schdief.famical
@@ -26,6 +24,7 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Famical/Info.plist
   FamicalTests:
     type: bundle.unit-test
     platform: iOS
