@@ -31,7 +31,7 @@
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Famical benötigt Erinnerungszugriff, um ausgewählte Listen anzuzeigen und Erinnerungen abzuhaken.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Famical verwendet deinen aktuellen Standort, um den Mini-Wetterbericht für heute anzuzeigen.</string>
+	<string>Famical verwendet deinen aktuellen Standort, um den Wetterbericht in den Kalender einzublenden.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>LSApplicationQueriesSchemes</key>

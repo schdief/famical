@@ -11,13 +11,19 @@ struct DailyWeather: Equatable {
 
 final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var authorizationStatus: CLAuthorizationStatus
-    @Published private(set) var forecast: DailyWeather?
+    @Published private(set) var dailyForecasts: [String: DailyWeather] = [:]
     @Published private(set) var isLoading = false
     @Published private(set) var errorMessage: String?
 
     private let locationManager = CLLocationManager()
     private var lastForecastDate: Date?
     private var forceNextForecast = false
+
+    var forecast: DailyWeather? { forecast(for: Date()) }
+
+    func forecast(for date: Date, calendar: Calendar = .famical) -> DailyWeather? {
+        dailyForecasts[OpenMeteoForecastParser.dateKey(for: date, calendar: calendar)]
+    }
 
     override init() {
         authorizationStatus = CLLocationManager.authorizationStatus()
@@ -105,7 +111,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             URLQueryItem(name: "longitude", value: String(longitude)),
             URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max"),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "1")
+            URLQueryItem(name: "forecast_days", value: "16")
         ]
         guard let url = components?.url else {
             errorMessage = "Wetteradresse konnte nicht erstellt werden."
@@ -115,19 +121,14 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         isLoading = true
         URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
             guard let self else { return }
-            let result: Result<DailyWeather, Error>
+            let result: Result<[String: DailyWeather], Error>
             if let error {
                 result = .failure(error)
             } else if let response = response as? HTTPURLResponse, !(200..<300).contains(response.statusCode) {
                 result = .failure(WeatherError.httpStatus(response.statusCode))
             } else if let data {
                 do {
-                    let payload = try JSONDecoder().decode(OpenMeteoResponse.self, from: data)
-                    guard let code = payload.daily.weatherCode.first,
-                          let temperature = payload.daily.maximumTemperature.first else {
-                        throw WeatherError.emptyForecast
-                    }
-                    result = .success(DailyWeather(weatherCode: code, maximumTemperature: temperature))
+                    result = .success(try OpenMeteoForecastParser.parse(data))
                 } catch {
                     result = .failure(error)
                 }
@@ -138,8 +139,8 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             DispatchQueue.main.async {
                 self.isLoading = false
                 switch result {
-                case .success(let weather):
-                    self.forecast = weather
+                case .success(let forecasts):
+                    self.dailyForecasts = forecasts
                     self.lastForecastDate = Date()
                     self.errorMessage = nil
                 case .failure(let error):
@@ -150,12 +151,42 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 }
 
+enum OpenMeteoForecastParser {
+    static func parse(_ data: Data) throws -> [String: DailyWeather] {
+        let payload = try JSONDecoder().decode(OpenMeteoResponse.self, from: data)
+        guard !payload.daily.time.isEmpty,
+              payload.daily.time.count == payload.daily.weatherCode.count,
+              payload.daily.time.count == payload.daily.maximumTemperature.count else {
+            throw WeatherError.emptyForecast
+        }
+        var forecasts: [String: DailyWeather] = [:]
+        for index in payload.daily.time.indices {
+            forecasts[payload.daily.time[index]] = DailyWeather(
+                weatherCode: payload.daily.weatherCode[index],
+                maximumTemperature: payload.daily.maximumTemperature[index]
+            )
+        }
+        return forecasts
+    }
+
+    static func dateKey(for date: Date, calendar: Calendar = .famical) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+}
+
 private struct OpenMeteoResponse: Decodable {
     struct Daily: Decodable {
+        let time: [String]
         let weatherCode: [Int]
         let maximumTemperature: [Double]
 
         enum CodingKeys: String, CodingKey {
+            case time
             case weatherCode = "weather_code"
             case maximumTemperature = "temperature_2m_max"
         }
@@ -171,7 +202,7 @@ private enum WeatherError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .httpStatus(let status): return "Wetterdienst antwortet mit HTTP \(status)."
-        case .emptyForecast: return "Der Wetterdienst hat keine Vorhersage geliefert."
+        case .emptyForecast: return "Der Wetterdienst hat keine gültige Vorhersage geliefert."
         }
     }
 }

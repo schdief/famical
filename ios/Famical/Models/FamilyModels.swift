@@ -74,6 +74,13 @@ struct FamicalItem: Identifiable, Equatable {
         }
         return end <= now
     }
+
+    func isBeforeNowDivider(at now: Date, calendar: Calendar = .famical) -> Bool {
+        if isReminder {
+            return !allDay && start < now
+        }
+        return isPast(at: now, calendar: calendar)
+    }
 }
 
 enum CalendarRange: String, CaseIterable, Identifiable, Equatable {
@@ -172,6 +179,10 @@ enum PersonMatcher {
 }
 
 enum TimeRangeFormatter {
+    static func formatTime(_ date: Date, calendar: Calendar = .famical) -> String {
+        time(date, calendar: calendar)
+    }
+
     static func format(start: Date, end: Date, calendar: Calendar = .famical) -> String {
         let startText = time(start, calendar: calendar)
         guard start != end else { return startText }
@@ -206,7 +217,45 @@ enum TimeRangeFormatter {
 
 enum NowDivider {
     static func insertionIndex(in events: [FamicalItem], at now: Date) -> Int {
-        events.filter { $0.isPast(at: now) }.count
+        events.filter { $0.isBeforeNowDivider(at: now) }.count
+    }
+}
+
+enum ReminderTimeline {
+    static func isVisible(_ item: FamicalItem, on day: Date, today: Date, calendar: Calendar = .famical) -> Bool {
+        guard item.isReminder else { return false }
+        let todayStart = calendar.startOfDay(for: today)
+        if calendar.isDate(day, inSameDayAs: today), item.start < todayStart {
+            return true
+        }
+        return calendar.isDate(item.start, inSameDayAs: day)
+    }
+
+    static func isPinned(_ item: FamicalItem, on day: Date, today: Date, calendar: Calendar = .famical) -> Bool {
+        let isDueOnDay = calendar.isDate(item.start, inSameDayAs: day)
+        let isOverdueToday = calendar.isDate(day, inSameDayAs: today) &&
+            item.start < calendar.startOfDay(for: today)
+        return item.isReminder &&
+        (item.allDay && isDueOnDay || isOverdueToday)
+    }
+
+    static func isTimed(_ item: FamicalItem, on day: Date, calendar: Calendar = .famical) -> Bool {
+        item.isReminder && !item.allDay && calendar.isDate(item.start, inSameDayAs: day)
+    }
+}
+
+enum PersonAssignmentResolver {
+    static func memberIDs(title: String, notes: String, sourceID: String, sourceTitle: String,
+                          members: [FamilyMember], sourceAssignments: [String: [String]],
+                          automaticMatching: Bool) -> [String] {
+        let defaults: [String]
+        if let explicitAssignments = sourceAssignments[sourceID] {
+            defaults = explicitAssignments
+        } else {
+            defaults = PersonMatcher.match(text: sourceTitle, members: members, defaults: ["all"])
+        }
+        guard automaticMatching else { return defaults }
+        return PersonMatcher.match(text: "\(title) \(notes)", members: members, defaults: defaults)
     }
 }
 
@@ -251,12 +300,15 @@ struct TimelineBounds: Equatable {
     let endHour: Int
 
     static func calculate(items: [FamicalItem], defaultStart: Int = 7, defaultEnd: Int = 20, calendar: Calendar = .famical) -> TimelineBounds {
-        let timed = items.filter { !$0.allDay && !$0.isReminder }
+        let timed = items.filter { !$0.allDay }
         guard !timed.isEmpty else {
             return TimelineBounds(startHour: defaultStart, endHour: defaultEnd)
         }
         let earliest = timed.map { calendar.component(.hour, from: $0.start) }.min() ?? defaultStart
         let latest = timed.map { item -> Int in
+            if item.isReminder {
+                return calendar.component(.hour, from: item.start) + 1
+            }
             let end = calendar.component(.hour, from: item.end)
             return end + (calendar.component(.minute, from: item.end) > 0 ? 1 : 0)
         }.max() ?? defaultEnd

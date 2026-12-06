@@ -164,6 +164,63 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(WeatherCode.condition(for: 99), WeatherCondition(symbol: "cloud.bolt.rain.fill", kind: .storm))
     }
 
+    func testOpenMeteoForecastParserDecodesAndLooksUpMultipleDays() throws {
+        let json = """
+        {
+          "daily": {
+            "time": ["2025-12-06", "2025-12-07", "2025-12-08"],
+            "weather_code": [0, 61, 71],
+            "temperature_2m_max": [7.4, 5.2, 1.8]
+          }
+        }
+        """
+        let forecasts = try OpenMeteoForecastParser.parse(Data(json.utf8))
+        func date(_ day: Int) throws -> Date {
+            try XCTUnwrap(Calendar.famical.date(from: DateComponents(year: 2025, month: 12, day: day)))
+        }
+        XCTAssertEqual(forecasts.count, 3)
+        XCTAssertEqual(forecasts[OpenMeteoForecastParser.dateKey(for: try date(7))],
+                       DailyWeather(weatherCode: 61, maximumTemperature: 5.2))
+        XCTAssertEqual(forecasts[OpenMeteoForecastParser.dateKey(for: try date(8))]?.condition.symbol, "snowflake")
+    }
+
+    func testTimedRemindersFollowChronologicalNowDividerWithoutBeingDimmed() throws {
+        let calendar = Calendar.famical
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: 12)))
+        func reminder(_ id: String, hour: Int, minute: Int = 0) throws -> FamicalItem {
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: hour, minute: minute)))
+            return FamicalItem(id: id, title: id, notes: "", start: start, end: start,
+                               allDay: false, memberIDs: ["mama"], isReminder: true)
+        }
+        let morning = try reminder("morning", hour: 9)
+        let afternoon = try reminder("afternoon", hour: 16)
+        XCTAssertTrue(morning.isBeforeNowDivider(at: now))
+        XCTAssertFalse(afternoon.isBeforeNowDivider(at: now))
+        XCTAssertFalse(morning.isPast(at: now))
+        XCTAssertFalse(afternoon.isPast(at: now))
+        XCTAssertEqual(NowDivider.insertionIndex(in: [morning, afternoon], at: now), 1)
+        XCTAssertEqual(TimeRangeFormatter.formatTime(morning.start), "9")
+        XCTAssertEqual(TimeRangeFormatter.formatTime(afternoon.start), "16")
+    }
+
+    func testSourceTitleProvidesDefaultPersonUnlessExplicitAssignmentExists() {
+        let members = FamilyMember.defaults
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Adrian Allergiespritze", notes: "",
+                                               sourceID: "mama-list", sourceTitle: "Mama",
+                                               members: members, sourceAssignments: [:],
+                                               automaticMatching: true),
+            ["adrian", "mama"]
+        )
+        XCTAssertEqual(
+            PersonAssignmentResolver.memberIDs(title: "Keno Schwimmen", notes: "",
+                                               sourceID: "mama-list", sourceTitle: "Mama",
+                                               members: members, sourceAssignments: ["mama-list": ["papa"]],
+                                               automaticMatching: true),
+            ["keno", "papa"]
+        )
+    }
+
     func testPastStateForTimedAllDayBirthdayAndReminderItems() throws {
         let calendar = Calendar.famical
         func at(_ hour: Int, _ minute: Int = 0, day: Int = 6) throws -> Date {

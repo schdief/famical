@@ -45,7 +45,7 @@ const app = {
       NSRemindersUsageDescription: 'Famical zeigt deine Apple-Erinnerungen an und kann sie auf dem iPad abhaken.',
       NSCalendarsFullAccessUsageDescription: 'Famical benötigt Kalenderzugriff, um Termine aller ausgewählten Kalender anzuzeigen.',
       NSRemindersFullAccessUsageDescription: 'Famical benötigt Erinnerungszugriff, um ausgewählte Listen anzuzeigen und Erinnerungen abzuhaken.',
-      NSLocationWhenInUseUsageDescription: 'Famical verwendet deinen aktuellen Standort, um den Mini-Wetterbericht für heute anzuzeigen.'
+      NSLocationWhenInUseUsageDescription: 'Famical verwendet deinen aktuellen Standort, um den Wetterbericht in den Kalender einzublenden.'
     }
   }
 }

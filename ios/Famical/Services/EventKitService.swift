@@ -193,10 +193,13 @@ final class EventKitService: ObservableObject {
     private func makeItem(id: String, title: String, notes: String, start: Date, end: Date,
                           allDay: Bool, sourceID: String, sourceTitle: String, reminder: Bool,
                           completed: Bool, preferences: AppPreferences) -> FamicalItem {
-        let defaults = preferences.sourceAssignments[sourceID] ?? ["all"]
-        let members = preferences.automaticPersonMatching
-            ? PersonMatcher.match(text: "\(title) \(notes)", members: preferences.members, defaults: defaults)
-            : defaults
+        let members = PersonAssignmentResolver.memberIDs(title: title,
+                                                         notes: notes,
+                                                         sourceID: sourceID,
+                                                         sourceTitle: sourceTitle,
+                                                         members: preferences.members,
+                                                         sourceAssignments: preferences.sourceAssignments,
+                                                         automaticMatching: preferences.automaticPersonMatching)
         return FamicalItem(id: id, title: title, notes: notes, start: start, end: end,
                            allDay: allDay, memberIDs: members, isReminder: reminder,
                            isCompleted: completed, calendarTitle: sourceTitle)
