@@ -34,7 +34,7 @@ final class FamicalTests: XCTestCase {
         let isolatedAlias = FamilyMember(id: "person", name: "Person", color: "#000000", aliases: ["adri"])
         XCTAssertEqual(PersonMatcher.matchedIDs(text: "adrian", members: [isolatedAlias]), [])
         XCTAssertEqual(PersonMatcher.matchedIDs(text: "adri!", members: [isolatedAlias]), ["person"])
-        XCTAssertEqual(PersonMatcher.matchedIDs(text: "adrian", members: [FamilyMember.defaults[1]]), [])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "adriana", members: [FamilyMember.defaults[1]]), [])
         XCTAssertEqual(PersonMatcher.matchedIDs(text: "Adrian.", members: [FamilyMember.defaults[1]]), ["adrian"])
         XCTAssertEqual(PersonMatcher.matchedIDs(text: "Papa2", members: [FamilyMember.defaults[3]]), [])
     }
