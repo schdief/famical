@@ -10,6 +10,7 @@ struct CalendarHomeView: View {
     @EnvironmentObject private var weather: WeatherService
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showingSettings = false
     @State private var checkedReminderID: String?
     @State private var checkedReminderItem: FamicalItem?
@@ -97,6 +98,7 @@ struct CalendarHomeView: View {
                 if let display = CalendarDisplay.allCases.first(where: { $0.rawValue == value }) { model.selectedDisplay = display }
             }
             .onChange(of: preferences.value.showUndatedReminders) { _ in refresh() }
+            .onChange(of: preferences.value.members) { _ in model.prunePersonFilter(members: preferences.value.members) }
             .onAppear {
                 if let range = CalendarRange.allCases.first(where: { $0.rawValue == preferences.value.dateRange }) {
                     model.selectedRange = range
@@ -104,6 +106,7 @@ struct CalendarHomeView: View {
                 if let display = CalendarDisplay.allCases.first(where: { $0.rawValue == preferences.value.defaultView }) {
                     model.selectedDisplay = display
                 }
+                model.prunePersonFilter(members: preferences.value.members)
                 refresh()
                 weather.refresh()
             }
@@ -112,61 +115,119 @@ struct CalendarHomeView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "calendar")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 28, height: 28)
-                .background(Color(red: 0.09, green: 0.17, blue: 0.21))
-                .cornerRadius(9)
-            Text("Famical")
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .lineLimit(1)
-                .fixedSize()
-            Text(model.monthTitle)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .layoutPriority(-1)
-            if model.selectedPerson != "all",
-               let member = preferences.value.members.first(where: { $0.id == model.selectedPerson }) {
-                Text(member.name)
-                    .font(.system(size: 9, weight: .semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 3)
-                    .background(Color(hex: member.color).opacity(0.14))
-                    .clipShape(Capsule())
-            } else if preferences.value.demoMode || !eventKit.hasAnyReadAccess {
-                Text("DEMO")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(.orange)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 2)
-            Text(model.now, style: .time)
-                .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize()
-            Button(action: manualRefresh) {
-                Image(systemName: "arrow.clockwise")
+        VStack(spacing: horizontalSizeClass == .regular ? 0 : 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "calendar")
                     .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
                     .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+                    .background(Color(red: 0.09, green: 0.17, blue: 0.21))
+                    .cornerRadius(9)
+                Text("Famical")
+                    .font(.system(size: horizontalSizeClass == .regular ? 19 : 18, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .fixedSize()
+                Text(model.monthTitle)
+                    .font(.system(size: horizontalSizeClass == .regular ? 15 : 14, weight: .regular))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(-1)
+                if preferences.value.demoMode || !eventKit.hasAnyReadAccess {
+                    Text("DEMO")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.orange)
+                        .lineLimit(1)
+                }
+                if horizontalSizeClass == .regular {
+                    filterStrip.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Spacer(minLength: 2)
+                Text(model.now, style: .time)
+                    .font(.system(size: horizontalSizeClass == .regular ? 17 : 15, weight: .semibold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .fixedSize()
+                Button(action: manualRefresh) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Aktualisieren")
+                Button { showingSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Einstellungen")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Aktualisieren")
-            Button { showingSettings = true } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+            .frame(height: horizontalSizeClass == .regular ? 52 : 42)
+            if horizontalSizeClass != .regular {
+                filterStrip.frame(height: 34)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Einstellungen")
         }
-        .frame(height: 44)
+    }
+
+    private var filterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                filterChip(title: "Alle", color: "#4A8D87",
+                           isActive: model.personFilter.isAll) {
+                    model.personFilter.toggleAll()
+                }
+                ForEach(preferences.value.members.filter { $0.id != "all" }) { member in
+                    filterChip(title: member.name, color: member.color,
+                               isActive: !model.personFilter.isAll && model.personFilter.memberIDs.contains(member.id)) {
+                        model.togglePersonFilter(member.id, members: preferences.value.members)
+                    }
+                }
+                Rectangle()
+                    .fill(Color.primary.opacity(0.18))
+                    .frame(width: 1, height: 22)
+                    .padding(.horizontal, 3)
+                HStack(spacing: 2) {
+                    ForEach(ItemTypeFilter.allCases) { type in
+                        Button {
+                            model.itemTypeFilter = type
+                        } label: {
+                            Text(type.rawValue)
+                                .font(.system(size: horizontalSizeClass == .regular ? 12 : 11, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 6)
+                                .foregroundColor(model.itemTypeFilter == type ? .white : .secondary)
+                                .background(model.itemTypeFilter == type ? Color.accentColor : Color.primary.opacity(0.06))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 1)
+        }
+    }
+
+    private func filterChip(title: String, color: String, isActive: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: horizontalSizeClass == .regular ? 12 : 11, weight: .bold))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .foregroundColor(isActive ? .white : Color(hex: color))
+                .background(isActive ? Color(hex: color) : Color(hex: color).opacity(0.08))
+                .overlay(Capsule().stroke(Color(hex: color).opacity(isActive ? 0 : 0.38), lineWidth: 1))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private var connectBanner: some View {
@@ -269,14 +330,14 @@ struct CalendarHomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.formatWeekday(date))
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: horizontalSizeClass == .regular ? 16 : 14, weight: .medium))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .center, spacing: 4) {
                     Text(date.formatted(.dateTime.day()))
-                        .font(.title2.bold())
+                        .font(.system(size: horizontalSizeClass == .regular ? 26 : 24, weight: .bold))
                         .lineLimit(1)
                         .fixedSize()
                     Spacer(minLength: 4)
@@ -303,7 +364,7 @@ struct CalendarHomeView: View {
                         ForEach(allDayEvents) { item in itemCard(item, compact: true, day: date) }
                         ForEach(pinnedReminders) { item in itemCard(item, compact: true, day: date) }
                         if dayItems.isEmpty && dayReminders.isEmpty && birthdays.isEmpty {
-                            Text("Keine Termine").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity).padding(.top, 22)
+                            Text("Keine Termine").font(.system(size: horizontalSizeClass == .regular ? 16 : 14)).foregroundColor(.secondary).frame(maxWidth: .infinity).padding(.top, 22)
                         }
                         ForEach(0...timedItems.count, id: \.self) { index in
                             if today && index == nowDividerIndex {
@@ -374,14 +435,14 @@ struct CalendarHomeView: View {
     private func matrixRow(title: String, color: String, items: [FamicalItem], days: [Date],
                            dayColumnWidths: [CGFloat]) -> some View {
         HStack(spacing: 0) {
-            Text(title).font(.caption.weight(.bold)).foregroundColor(Color(hex: color)).padding(8)
+            Text(title).font(.system(size: horizontalSizeClass == .regular ? 16 : 14, weight: .bold)).foregroundColor(Color(hex: color)).padding(8)
                 .frame(width: 92, alignment: .leading)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
             ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                 VStack(alignment: .leading, spacing: 4) {
                     if title == "Alle" {
                         Text(model.formatShortDay(day))
-                            .font(.caption2.weight(.bold))
+                            .font(.system(size: horizontalSizeClass == .regular ? 14 : 12, weight: .bold))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
@@ -447,9 +508,9 @@ struct CalendarHomeView: View {
 
     private func timelineHourLabels(bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Text("UHR").font(.caption2.bold()).frame(height: 62)
+            Text("UHR").font(.system(size: horizontalSizeClass == .regular ? 14 : 12, weight: .bold)).frame(height: 62)
             ForEach(bounds.startHour..<bounds.endHour, id: \.self) { hour in
-                Text(String(format: "%02d:00", hour)).font(.caption2).foregroundColor(.secondary)
+                Text(String(format: "%02d:00", hour)).font(.system(size: horizontalSizeClass == .regular ? 14 : 12)).foregroundColor(.secondary)
                     .frame(width: 48, height: hourHeight, alignment: .top)
                     .id("hour-\(hour)")
             }
@@ -490,8 +551,11 @@ struct CalendarHomeView: View {
     private func timelineDayHeader(day: Date, spanning: [FamicalItem], pinned: [FamicalItem],
                                    width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(model.formatWeekday(day, abbreviated: true)).font(.caption).lineLimit(1)
-            Text(day.formatted(.dateTime.day())).font(.headline)
+            Text(model.formatWeekday(day, abbreviated: true))
+                .font(.system(size: horizontalSizeClass == .regular ? 16 : 14, weight: .medium))
+                .lineLimit(1)
+            Text(day.formatted(.dateTime.day()))
+                .font(.system(size: horizontalSizeClass == .regular ? 18 : 16, weight: .bold))
             ForEach(spanning) { item in
                 if item.isBirthday {
                     birthdayCard(item, compact: true)
@@ -569,35 +633,36 @@ struct CalendarHomeView: View {
                     }
                 } label: {
                     Image(systemName: item.isCompleted || checkedDemoReminderIDs.contains(item.id) || checkedReminderID == item.id ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(Color(hex: primary)).frame(width: 24, height: 24)
+                        .font(.system(size: 20, weight: .regular))
+                        .foregroundColor(Color(hex: primary)).frame(width: 28, height: 28)
                 }.buttonStyle(.plain)
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     if item.isMultiDay && !item.isReminder,
                        let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
-                        Text(timeLabel).font(.caption2.bold()).foregroundColor(.secondary)
+                        Text(timeLabel).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold)).foregroundColor(.secondary)
                     } else if item.isReminder && !item.allDay {
-                        Text(TimeRangeFormatter.formatTime(item.start)).font(.caption2.bold()).foregroundColor(.secondary)
+                        Text(TimeRangeFormatter.formatTime(item.start)).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold)).foregroundColor(.secondary)
                     } else if item.allDay && !item.isReminder {
-                        Text("GANZTÄGIG").font(.system(size: 8, weight: .heavy)).foregroundColor(.secondary)
+                        Text("GANZTÄGIG").font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .heavy)).foregroundColor(.secondary)
                     }
                     if !item.isMultiDay && !item.allDay && !item.isReminder,
                        let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
-                        Text(timeLabel).font(.caption2.bold()).foregroundColor(.secondary)
+                        Text(timeLabel).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold)).foregroundColor(.secondary)
                     }
                     if !item.isPast(at: model.now) && item.start <= model.now && item.end > model.now && !item.isReminder && !item.allDay {
-                        Text("JETZT").font(.system(size: 8, weight: .heavy)).foregroundColor(.white).padding(.horizontal, 4)
+                        Text("JETZT").font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .heavy)).foregroundColor(.white).padding(.horizontal, 4)
                             .background(Color.orange).clipShape(Capsule())
                     }
                     Spacer(minLength: 0)
                 }
-                Text(item.title).font(.system(size: compact ? 11 : 13, weight: .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                Text(item.title).font(.system(size: compact ? 15 : 17, weight: .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 3) {
                     ForEach(item.memberIDs, id: \.self) { id in
                         if let member = preferences.value.members.first(where: { $0.id == id }) {
-                            Text(member.name).font(.system(size: 8, weight: .bold)).foregroundColor(Color(hex: member.color))
-                                .padding(.horizontal, 4).padding(.vertical, 2).background(Color(hex: member.color).opacity(0.13)).clipShape(Capsule())
+                            Text(member.name).font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .bold)).foregroundColor(Color(hex: member.color))
+                                .padding(.horizontal, 6).padding(.vertical, 3).background(Color(hex: member.color).opacity(0.13)).clipShape(Capsule())
                         }
                     }
                 }
@@ -630,14 +695,14 @@ struct CalendarHomeView: View {
                 birthdayCakeBadge(compact: true)
                     .foregroundColor(.white)
                 Text("BIRTHDAY")
-                    .font(.system(size: 9, weight: .heavy))
+                    .font(.system(size: horizontalSizeClass == .regular ? 13 : 11, weight: .heavy))
                     .foregroundColor(.white.opacity(0.88))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
             }
             Text(item.title)
-                .font(.system(size: compact ? 12 : 13, weight: .bold))
+                .font(.system(size: compact ? 15 : 17, weight: .bold))
                 .foregroundColor(.white)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -646,10 +711,10 @@ struct CalendarHomeView: View {
                     ForEach(assignedMembers, id: \.self) { id in
                         if let member = preferences.value.members.first(where: { $0.id == id }) {
                             Text(member.name)
-                                .font(.system(size: 8, weight: .bold))
+                                .font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .bold))
                                 .foregroundColor(.white)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
                                 .background(Color.white.opacity(0.18))
                                 .clipShape(Capsule())
                         }
@@ -673,16 +738,15 @@ struct CalendarHomeView: View {
     private func birthdayCakeBadge(compact: Bool) -> some View {
         if #available(iOS 16.0, *) {
             Image(systemName: "birthday.cake.fill")
-                .font(.system(size: compact ? 12 : 13, weight: .semibold))
+                .font(.system(size: compact ? 14 : 16, weight: .semibold))
         } else {
             Text("🎂")
-                .font(.system(size: compact ? 12 : 13))
+                .font(.system(size: compact ? 14 : 16))
         }
     }
 
     private func filteredItems(_ items: [FamicalItem]) -> [FamicalItem] {
-        guard model.selectedPerson != "all" else { return items }
-        return items.filter { $0.memberIDs.contains(model.selectedPerson) || $0.memberIDs.contains("all") }
+        items.filter { model.matches(item: $0) }
     }
 
     private func refresh() {
@@ -699,11 +763,11 @@ struct CalendarHomeView: View {
         if let forecast = weather.forecast(for: date) {
             HStack(spacing: 4) {
                 Text("\(Int(forecast.maximumTemperature.rounded()))°")
-                    .font(.subheadline.weight(.bold))
+                    .font(.system(size: horizontalSizeClass == .regular ? 19 : 17, weight: .bold))
                     .monospacedDigit()
                     .foregroundColor(.primary)
                 Image(systemName: forecast.condition.symbol)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: horizontalSizeClass == .regular ? 20 : 18, weight: .semibold))
                     .foregroundColor(weatherColor(forecast.condition.kind))
             }
             .accessibilityElement(children: .combine)
@@ -746,9 +810,9 @@ struct CalendarHomeView: View {
 
     private var nowDivider: some View {
         HStack(spacing: 5) {
-            Circle().fill(Color.orange).frame(width: 6, height: 6)
+            Circle().fill(Color.orange).frame(width: 8, height: 8)
             Text(model.formatTime(model.now))
-                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                .font(.system(size: horizontalSizeClass == .regular ? 13 : 11, weight: .bold).monospacedDigit())
                 .foregroundColor(.orange)
             Rectangle().fill(Color.orange.opacity(0.85)).frame(height: 1)
         }

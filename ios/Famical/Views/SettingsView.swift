@@ -75,10 +75,29 @@ struct SettingsView: View {
             Picker("Zeitraum", selection: $model.selectedRange) {
                 ForEach(CalendarRange.allCases) { Text($0.rawValue).tag($0) }
             }
-            Picker("Personenfilter", selection: $model.selectedPerson) {
-                ForEach(preferences.value.members) { member in
-                    Text(member.name).tag(member.id)
+            Picker("Termine & Erinnerungen", selection: $model.itemTypeFilter) {
+                ForEach(ItemTypeFilter.allCases) { Text($0.rawValue).tag($0) }
+            }
+            HStack {
+                Button("Alle") { model.personFilter.selectAll() }
+                    .disabled(model.personFilter.isAll)
+                Spacer()
+                Button("Keine") { model.personFilter.selectNone() }
+                    .disabled(!model.personFilter.isAll && model.personFilter.memberIDs.isEmpty)
+            }
+            ForEach(preferences.value.members.filter { $0.id != "all" }) { member in
+                let selected = !model.personFilter.isAll && model.personFilter.memberIDs.contains(member.id)
+                Button {
+                    model.togglePersonFilter(member.id, members: preferences.value.members)
+                } label: {
+                    HStack {
+                        Circle().fill(Color(hex: member.color)).frame(width: 11, height: 11)
+                        Text(member.name).foregroundColor(.primary)
+                        Spacer()
+                        if selected { Image(systemName: "checkmark").foregroundColor(Color(hex: member.color)) }
+                    }
                 }
+                .buttonStyle(.plain)
             }
             HStack {
                 Button("‹ Zurück") { model.moveDate(by: -1) }

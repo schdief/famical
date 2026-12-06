@@ -13,10 +13,24 @@ final class CalendarViewModel: ObservableObject {
     @Published var now = Date()
     @Published var selectedRange: CalendarRange = .sevenDays
     @Published var selectedDisplay: CalendarDisplay = .columns
-    @Published var selectedPerson = "all"
+    @Published var personFilter = PersonFilterSelection.all
+    @Published var itemTypeFilter: ItemTypeFilter = .both
     @Published var lastRefreshDate: Date?
     private var lastDateNavigation = Date()
     private var lastObservedDay = Calendar.famical.startOfDay(for: Date())
+
+    func togglePersonFilter(_ id: String, members: [FamilyMember]) {
+        personFilter.toggleMember(id, availableMemberIDs: Set(members.map(\.id)))
+    }
+
+    func prunePersonFilter(members: [FamilyMember]) {
+        personFilter = personFilter.pruned(to: Set(members.map(\.id)))
+    }
+
+    func matches(item: FamicalItem) -> Bool {
+        personFilter.matches(memberIDs: item.memberIDs) &&
+        itemTypeFilter.matches(isReminder: item.isReminder)
+    }
 
     var visibleDays: [Date] { selectedRange.dates(around: selectedDate) }
 

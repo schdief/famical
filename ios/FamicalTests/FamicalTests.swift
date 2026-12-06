@@ -3,6 +3,90 @@ import EventKit
 @testable import Famical
 
 final class FamicalTests: XCTestCase {
+    func testPersonFilterSupportsAllNoneSinglesCombinationsAndPruning() {
+        let available = Set(FamilyMember.defaults.map(\.id))
+        var selection = PersonFilterSelection.all
+        XCTAssertTrue(selection.isAll)
+        XCTAssertTrue(selection.matches(memberIDs: ["all"]))
+        XCTAssertTrue(selection.matches(memberIDs: ["papa"]))
+
+        selection.toggleAll()
+        XCTAssertFalse(selection.isAll)
+        XCTAssertTrue(selection.memberIDs.isEmpty)
+        XCTAssertFalse(selection.matches(memberIDs: ["all"]))
+        selection.toggleAll()
+        XCTAssertTrue(selection.isAll)
+
+        selection.toggleMember("papa", availableMemberIDs: available)
+        XCTAssertEqual(selection.memberIDs, ["papa"])
+        XCTAssertTrue(selection.matches(memberIDs: ["papa", "keno"]))
+        XCTAssertFalse(selection.matches(memberIDs: ["all"]))
+        XCTAssertFalse(selection.matches(memberIDs: ["mama"]))
+
+        for id in ["mama", "keno"] {
+            selection.toggleMember(id, availableMemberIDs: available)
+            if id == "mama" {
+                XCTAssertEqual(selection.memberIDs, ["mama", "papa"])
+            }
+        }
+        XCTAssertEqual(selection.memberIDs, ["mama", "papa", "keno"])
+        selection.toggleMember("papa", availableMemberIDs: available)
+        selection.toggleMember("keno", availableMemberIDs: available)
+        XCTAssertEqual(selection.memberIDs, ["mama"])
+        selection.toggleMember("mama", availableMemberIDs: available)
+        XCTAssertTrue(selection.memberIDs.isEmpty)
+        XCTAssertFalse(selection.matches(memberIDs: ["mama"]))
+
+        selection.toggleMember("keno", availableMemberIDs: available)
+        selection.toggleMember("sienna", availableMemberIDs: available)
+        XCTAssertEqual(selection.memberIDs, ["keno", "sienna"])
+        selection = selection.pruned(to: available.subtracting(["keno"]))
+        XCTAssertEqual(selection.memberIDs, ["sienna"])
+        selection.selectAll()
+        XCTAssertTrue(selection.isAll)
+        selection.selectNone()
+        XCTAssertFalse(selection.isAll)
+        XCTAssertTrue(selection.memberIDs.isEmpty)
+    }
+
+    func testItemTypeFilterAndPersonSelectionCombine() {
+        let start = Date()
+        let event = FamicalItem(id: "event", title: "Termin", notes: "", start: start, end: start,
+                                allDay: false, memberIDs: ["mama", "papa"], isReminder: false)
+        let reminder = FamicalItem(id: "reminder", title: "Erinnerung", notes: "", start: start, end: start,
+                                   allDay: true, memberIDs: ["keno"], isReminder: true)
+        let familyEvent = FamicalItem(id: "family", title: "Familie", notes: "", start: start, end: start,
+                                      allDay: true, memberIDs: ["all"], isReminder: false)
+        let model = CalendarViewModel()
+
+        XCTAssertTrue(ItemTypeFilter.both.matches(isReminder: false))
+        XCTAssertTrue(ItemTypeFilter.both.matches(isReminder: true))
+        XCTAssertTrue(ItemTypeFilter.events.matches(isReminder: false))
+        XCTAssertFalse(ItemTypeFilter.events.matches(isReminder: true))
+        XCTAssertTrue(ItemTypeFilter.reminders.matches(isReminder: true))
+        XCTAssertFalse(ItemTypeFilter.reminders.matches(isReminder: false))
+        XCTAssertTrue(model.matches(item: familyEvent))
+
+        model.togglePersonFilter("mama", members: FamilyMember.defaults)
+        XCTAssertTrue(model.matches(item: event))
+        XCTAssertFalse(model.matches(item: reminder))
+        XCTAssertFalse(model.matches(item: familyEvent))
+
+        model.itemTypeFilter = .events
+        XCTAssertTrue(model.matches(item: event))
+        XCTAssertFalse(model.matches(item: reminder))
+        model.itemTypeFilter = .reminders
+        XCTAssertFalse(model.matches(item: event))
+
+        model.itemTypeFilter = .both
+        model.togglePersonFilter("papa", members: FamilyMember.defaults)
+        XCTAssertTrue(model.matches(item: event))
+        model.personFilter.toggleAll()
+        XCTAssertTrue(model.matches(item: event))
+        model.personFilter.toggleAll()
+        XCTAssertFalse(model.matches(item: event))
+    }
+
     func testPersonMappingRecognizesNamesAliasesAndGroups() {
         let members = FamilyMember.defaults
         XCTAssertEqual(PersonMatcher.match(text: "Adrian + Keno: Schwimmkurs", members: members), ["adrian", "keno"])

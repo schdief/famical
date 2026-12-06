@@ -83,6 +83,76 @@ struct FamicalItem: Identifiable, Equatable {
     }
 }
 
+struct PersonFilterSelection: Equatable {
+    private(set) var isAll = true
+    private(set) var memberIDs: Set<String> = []
+
+    static var all: PersonFilterSelection { PersonFilterSelection() }
+    static var none: PersonFilterSelection { PersonFilterSelection(isAll: false, memberIDs: []) }
+
+    private init(isAll: Bool = true, memberIDs: Set<String> = []) {
+        self.isAll = isAll
+        self.memberIDs = memberIDs
+    }
+
+    mutating func toggleAll() {
+        if isAll {
+            isAll = false
+            memberIDs = []
+        } else {
+            isAll = true
+            memberIDs = []
+        }
+    }
+
+    mutating func selectAll() {
+        isAll = true
+        memberIDs = []
+    }
+
+    mutating func selectNone() {
+        isAll = false
+        memberIDs = []
+    }
+
+    mutating func toggleMember(_ id: String, availableMemberIDs: Set<String>) {
+        guard id != "all", availableMemberIDs.contains(id) else { return }
+        if isAll {
+            isAll = false
+            memberIDs = [id]
+        } else if memberIDs.contains(id) {
+            memberIDs.remove(id)
+        } else {
+            memberIDs.insert(id)
+        }
+    }
+
+    func matches(memberIDs itemMemberIDs: [String]) -> Bool {
+        isAll || !memberIDs.isDisjoint(with: itemMemberIDs)
+    }
+
+    func pruned(to availableMemberIDs: Set<String>) -> PersonFilterSelection {
+        guard !isAll else { return self }
+        return PersonFilterSelection(isAll: false, memberIDs: memberIDs.intersection(availableMemberIDs))
+    }
+}
+
+enum ItemTypeFilter: String, CaseIterable, Identifiable {
+    case both = "Beides"
+    case events = "Termine"
+    case reminders = "Erinnerungen"
+
+    var id: String { rawValue }
+
+    func matches(isReminder: Bool) -> Bool {
+        switch self {
+        case .both: return true
+        case .events: return !isReminder
+        case .reminders: return isReminder
+        }
+    }
+}
+
 enum CalendarRange: String, CaseIterable, Identifiable, Equatable {
     case sevenDays = "7 Tage"
     case threeDays = "3 Tage"
