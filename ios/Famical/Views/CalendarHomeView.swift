@@ -623,9 +623,11 @@ struct CalendarHomeView: View {
             HStack(spacing: 4) {
                 birthdayCakeBadge(compact: true)
                     .foregroundColor(.white)
-                Text("GEBURTSTAG")
+                Text("BIRTHDAY")
                     .font(.system(size: 9, weight: .heavy))
                     .foregroundColor(.white.opacity(0.88))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
             Text(item.title)
