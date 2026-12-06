@@ -361,8 +361,7 @@ static void FMCollectHashtags(id reminder, NSMutableArray<NSString *> *hashtags)
                     }
                 }
 
-                BOOL ownedByMeAvailable = NO;
-                BOOL ownedByMe = FMReadBool(remList, @"isOwnedByMe", @"isOwnedByMe", &ownedByMeAvailable);
+                BOOL ownedByMe = FMReadBool(remList, @"isOwnedByMe", @"isOwnedByMe", NULL);
                 BOOL sharedToMeAvailable = NO;
                 BOOL sharedToMe = FMReadBool(remList, @"isSharedToMe", @"isSharedToMe", &sharedToMeAvailable);
                 if ((ownedByMe || (sharedToMeAvailable && !sharedToMe)) &&
