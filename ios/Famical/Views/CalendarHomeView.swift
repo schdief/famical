@@ -73,9 +73,15 @@ struct CalendarHomeView: View {
                     .environmentObject(model)
                     .environmentObject(weather)
             }
-            .onReceive(ticker) { _ in model.tick() }
+            .onReceive(ticker) { _ in
+                model.tick()
+                let refreshInterval = TimeInterval(max(1, preferences.value.refreshMinutes) * 60)
+                if let lastRefreshDate = model.lastRefreshDate,
+                   model.now.timeIntervalSince(lastRefreshDate) >= refreshInterval {
+                    refresh()
+                }
+            }
             .onReceive(eventChanges) { _ in refresh() }
-            .onReceive(Timer.publish(every: Double(preferences.value.refreshMinutes * 60), on: .main, in: .common).autoconnect()) { _ in refresh() }
             .onChange(of: scenePhase) { phase in if phase == .active { eventKit.refreshAuthorizationState(); refresh() } }
             .onChange(of: model.selectedDate) { _ in refresh() }
             .onChange(of: model.selectedRange) {

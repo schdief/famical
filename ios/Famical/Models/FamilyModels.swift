@@ -193,7 +193,8 @@ enum PersonMatcher {
     }
 
     static func matchedIDs(text: String, members: [FamilyMember]) -> [String] {
-        let value = text.lowercased()
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !value.isEmpty else { return [] }
         let matches = members.compactMap { member -> String? in
             let aliases = [member.name, member.id] + member.aliases
             return aliases.contains(where: { containsToken($0, in: value) }) ? member.id : nil
@@ -203,13 +204,24 @@ enum PersonMatcher {
     }
 
     private static func containsToken(_ token: String, in text: String) -> Bool {
-        guard !token.isEmpty else { return false }
-        let escaped = NSRegularExpression.escapedPattern(for: token)
-        let pattern = "(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])"
-        guard let expression = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
-            return false
+        let normalizedToken = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedToken.isEmpty else { return false }
+        var searchStart = text.startIndex
+        while searchStart < text.endIndex,
+              let range = text.range(of: normalizedToken, range: searchStart..<text.endIndex) {
+            let hasLeadingBoundary = range.lowerBound == text.startIndex ||
+                !isWordCharacter(text[text.index(before: range.lowerBound)])
+            let hasTrailingBoundary = range.upperBound == text.endIndex ||
+                !isWordCharacter(text[range.upperBound])
+            if hasLeadingBoundary && hasTrailingBoundary { return true }
+            guard range.upperBound < text.endIndex else { return false }
+            searchStart = text.index(after: range.lowerBound)
         }
-        return expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        return false
+    }
+
+    private static func isWordCharacter(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber
     }
 }
 
@@ -280,12 +292,19 @@ enum ReminderTimeline {
 }
 
 enum PersonAssignmentResolver {
+    static func sourceDefaultIDs(sourceID: String, sourceTitle: String,
+                                 members: [FamilyMember], sourceAssignments: [String: [String]]) -> [String] {
+        sourceAssignments[sourceID] ?? PersonMatcher.matchedIDs(text: sourceTitle, members: members)
+    }
+
     static func memberIDs(title: String, notes: String, sourceID: String, sourceTitle: String,
                           members: [FamilyMember], sourceAssignments: [String: [String]],
                           automaticMatching: Bool, assigneeNames: [String] = [],
-                          isAssignedToCurrentUser: Bool = false, hashtags: [String] = []) -> [String] {
-        let sourceDefaults = sourceAssignments[sourceID]
-            ?? PersonMatcher.matchedIDs(text: sourceTitle, members: members)
+                          isAssignedToCurrentUser: Bool = false, hashtags: [String] = [],
+                          resolvedSourceDefaults: [String]? = nil) -> [String] {
+        let sourceDefaults = resolvedSourceDefaults ??
+            sourceDefaultIDs(sourceID: sourceID, sourceTitle: sourceTitle,
+                             members: members, sourceAssignments: sourceAssignments)
         var assigneeMatches = PersonMatcher.matchedIDs(text: assigneeNames.joined(separator: " "),
                                                        members: members)
         if assigneeMatches.isEmpty && isAssignedToCurrentUser {

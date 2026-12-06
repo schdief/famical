@@ -23,8 +23,6 @@ struct FamicalApp: App {
                 .preferredColorScheme(preferences.value.darkMode ? .dark : .light)
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = preferences.value.keepScreenAwake
-                    eventKit.refreshAuthorizationState()
-                    model.refresh(eventKit: eventKit, preferences: preferences.value, updates: updates)
                 }
                 .onChange(of: preferences.value.keepScreenAwake) { UIApplication.shared.isIdleTimerDisabled = $0 }
         }

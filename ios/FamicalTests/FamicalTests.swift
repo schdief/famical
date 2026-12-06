@@ -20,6 +20,38 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(PersonMatcher.match(text: "Ausflug", members: members, defaults: ["all"]), ["all"])
     }
 
+    func testPersonMatcherHandlesEmptyUnicodeMultiwordAndPunctuationBoundaries() {
+        var members = FamilyMember.defaults
+        members[3].aliases.append("Änne Öberg")
+        members[4].aliases.append("Straße")
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "", members: members), [])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: " \n\t ", members: members), [])
+        XCTAssertEqual(PersonMatcher.match(text: "  \n ", members: members, defaults: ["keno"]), ["keno"])
+        XCTAssertEqual(PersonMatcher.match(text: "Termin mit ÄNNE ÖBERG!", members: members), ["papa"])
+        XCTAssertEqual(PersonMatcher.match(text: "(straße), bitte", members: members), ["mama"])
+        XCTAssertEqual(PersonMatcher.match(text: "  #MAMA; nächste Woche ", members: members), ["mama"])
+
+        let isolatedAlias = FamilyMember(id: "person", name: "Person", color: "#000000", aliases: ["adri"])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "adrian", members: [isolatedAlias]), [])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "adri!", members: [isolatedAlias]), ["person"])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "adrian", members: [FamilyMember.defaults[1]]), [])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "Adrian.", members: [FamilyMember.defaults[1]]), ["adrian"])
+        XCTAssertEqual(PersonMatcher.matchedIDs(text: "Papa2", members: [FamilyMember.defaults[3]]), [])
+    }
+
+    func testPersonMatcherHandlesHundredsOfEventsQuickly() {
+        let members = FamilyMember.defaults
+        let start = Date()
+        var resultCount = 0
+        for index in 0..<500 {
+            let matches = PersonMatcher.matchedIDs(text: "Adrian + Keno: Schwimmkurs \(index)",
+                                                   members: members)
+            if matches == ["adrian", "keno"] { resultCount += 1 }
+        }
+        XCTAssertEqual(resultCount, 500)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
+    }
+
     func testDateWindowsUseRollingRangesAndMondayWeekStart() throws {
         let calendar = Calendar.famical
         let formatter = ISO8601DateFormatter()

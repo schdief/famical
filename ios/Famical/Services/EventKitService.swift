@@ -54,10 +54,12 @@ final class EventKitService: ObservableObject {
     }
 
     private let store = EKEventStore()
-    private var reminderFetchID = UUID()
+    private let eventQueue = DispatchQueue(label: "io.github.schdief.famical.eventkit", qos: .userInitiated)
+    private var refreshToken = UUID()
 
     init() {
-        refreshAuthorizationState()
+        calendarAccess = permissionState(for: .event)
+        remindersAccess = permissionState(for: .reminder)
         NotificationCenter.default.addObserver(self, selector: #selector(eventStoreChanged), name: .EKEventStoreChanged, object: store)
     }
 
@@ -69,9 +71,8 @@ final class EventKitService: ObservableObject {
         calendarAccess = permissionState(for: .event)
         remindersAccess = permissionState(for: .reminder)
         if hasFullAccess { errorMessage = nil }
-        if hasAnyReadAccess {
-            loadSources()
-        } else {
+        if !hasAnyReadAccess {
+            refreshToken = UUID()
             sources = []
             items = []
         }
@@ -97,97 +98,120 @@ final class EventKitService: ObservableObject {
     }
 
     func loadSources() {
+        let token = UUID()
+        refreshToken = token
+        let canReadEvents = hasCalendarAccess
+        let canReadReminders = hasRemindersAccess
         guard hasAnyReadAccess else {
             sources = []
             return
         }
-        let eventSources = hasCalendarAccess ? store.calendars(for: .event).map {
-            CalendarSource(id: $0.calendarIdentifier, title: $0.title, kind: .event, calendar: $0)
-        } : []
-        let reminderSources = hasRemindersAccess ? store.calendars(for: .reminder).map {
-            CalendarSource(id: $0.calendarIdentifier, title: $0.title, kind: .reminder, calendar: $0)
-        } : []
-        sources = eventSources + reminderSources
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            let fetchedSources = self.fetchSources(canReadEvents: canReadEvents, canReadReminders: canReadReminders)
+            DispatchQueue.main.async {
+                guard self.refreshToken == token else { return }
+                self.sources = fetchedSources
+            }
+        }
     }
 
     func refresh(window: DateInterval, preferences: AppPreferences) {
         guard hasAnyReadAccess else {
+            refreshToken = UUID()
             items = []
             return
         }
-        loadSources()
-        let enabledSources = sources.filter { !preferences.disabledSourceIDs.contains($0.id) }
-        let eventCalendars = hasCalendarAccess ? enabledSources.filter { $0.kind == .event }.map(\.calendar) : []
-        let reminderCalendars = hasRemindersAccess ? enabledSources.filter { $0.kind == .reminder }.map(\.calendar) : []
-        let eventPredicate = store.predicateForEvents(withStart: window.start,
-                                                       end: window.end,
-                                                       calendars: eventCalendars)
-        let events: [FamicalItem] = eventCalendars.isEmpty ? [] : store.events(matching: eventPredicate).map { event in
-            makeItem(id: event.eventIdentifier ?? UUID().uuidString,
-                     title: event.title ?? "Ohne Titel",
-                     notes: event.notes ?? "",
-                     start: event.startDate,
-                     end: event.endDate,
-                     allDay: event.isAllDay,
-                     sourceID: event.calendar.calendarIdentifier,
-                     sourceTitle: event.calendar.title,
-                     reminder: false,
-                     completed: false,
-                     preferences: preferences)
-        }
-        guard !reminderCalendars.isEmpty else {
-            items = events
-            return
-        }
-        let fetchID = UUID()
-        reminderFetchID = fetchID
-        let metadataBridge = FamicalReminderMetadataBridge()
-        let allIncompletePredicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: reminderCalendars)
-        store.fetchReminders(matching: allIncompletePredicate) { [weak self] dueReminders in
-            guard let self, self.reminderFetchID == fetchID else { return }
-            let reminders = Self.unique((dueReminders ?? []).filter { reminder in
-                ReminderDueDate.shouldInclude(reminder.dueDateComponents,
-                                              before: window.end,
-                                              showUndatedReminders: preferences.showUndatedReminders)
-            })
-            let mapped = reminders.map { reminder -> FamicalItem in
-                let metadata = metadataBridge.metadata(for: reminder)
-                let date = ReminderDueDate.resolve(reminder.dueDateComponents)
-                    ?? Calendar.famical.startOfDay(for: Date())
-                return self.makeItem(id: reminder.calendarItemIdentifier,
-                                     title: reminder.title ?? "Erinnerung",
-                                     notes: reminder.notes ?? "",
-                                     start: date,
-                                     end: date,
-                                     allDay: reminder.dueDateComponents?.hour == nil,
-                                     sourceID: reminder.calendar.calendarIdentifier,
-                                     sourceTitle: reminder.calendar.title,
-                                     reminder: true,
-                                     completed: reminder.isCompleted,
-                                     preferences: preferences,
-                                     assigneeNames: metadata.assigneeNames,
-                                     isAssignedToCurrentUser: metadata.isAssignedToCurrentUser,
-                                     hashtags: metadata.hashtags)
+        let token = UUID()
+        refreshToken = token
+        let canReadEvents = hasCalendarAccess
+        let canReadReminders = hasRemindersAccess
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            let fetchedSources = self.fetchSources(canReadEvents: canReadEvents,
+                                                   canReadReminders: canReadReminders)
+            let enabledSources = fetchedSources.filter { !preferences.disabledSourceIDs.contains($0.id) }
+            let eventCalendars = canReadEvents ? enabledSources.filter { $0.kind == .event }.map(\.calendar) : []
+            let reminderCalendars = canReadReminders ? enabledSources.filter { $0.kind == .reminder }.map(\.calendar) : []
+            let sourceDefaults = self.sourceDefaults(for: fetchedSources, preferences: preferences)
+            let eventPredicate = self.store.predicateForEvents(withStart: window.start,
+                                                                end: window.end,
+                                                                calendars: eventCalendars)
+            let events = eventCalendars.isEmpty ? [] :
+                self.store.events(matching: eventPredicate).map { event in
+                    self.makeItem(id: event.eventIdentifier ?? UUID().uuidString,
+                                  title: event.title ?? "Ohne Titel",
+                                  notes: event.notes ?? "",
+                                  start: event.startDate,
+                                  end: event.endDate,
+                                  allDay: event.isAllDay,
+                                  sourceID: event.calendar.calendarIdentifier,
+                                  sourceTitle: event.calendar.title,
+                                  reminder: false,
+                                  completed: false,
+                                  preferences: preferences,
+                                  resolvedSourceDefaults: sourceDefaults[event.calendar.calendarIdentifier, default: []])
+                }
+
+            guard !reminderCalendars.isEmpty else {
+                self.publish(items: events, sources: fetchedSources, token: token)
+                return
             }
-            DispatchQueue.main.async {
-                guard self.reminderFetchID == fetchID else { return }
-                self.items = events + mapped
-                if self.hasFullAccess { self.errorMessage = nil }
+
+            let metadataBridge = FamicalReminderMetadataBridge()
+            let predicate = self.store.predicateForIncompleteReminders(withDueDateStarting: nil,
+                                                                         ending: nil,
+                                                                         calendars: reminderCalendars)
+            self.store.fetchReminders(matching: predicate) { [weak self] dueReminders in
+                guard let self else { return }
+                self.eventQueue.async {
+                    let reminders = Self.unique((dueReminders ?? []).filter { reminder in
+                        ReminderDueDate.shouldInclude(reminder.dueDateComponents,
+                                                      before: window.end,
+                                                      showUndatedReminders: preferences.showUndatedReminders)
+                    })
+                    let mapped = reminders.map { reminder -> FamicalItem in
+                        let metadata = metadataBridge.metadata(for: reminder)
+                        let date = ReminderDueDate.resolve(reminder.dueDateComponents)
+                            ?? Calendar.famical.startOfDay(for: Date())
+                        return self.makeItem(id: reminder.calendarItemIdentifier,
+                                             title: reminder.title ?? "Erinnerung",
+                                             notes: reminder.notes ?? "",
+                                             start: date,
+                                             end: date,
+                                             allDay: reminder.dueDateComponents?.hour == nil,
+                                             sourceID: reminder.calendar.calendarIdentifier,
+                                             sourceTitle: reminder.calendar.title,
+                                             reminder: true,
+                                             completed: reminder.isCompleted,
+                                             preferences: preferences,
+                                             assigneeNames: metadata.assigneeNames,
+                                             isAssignedToCurrentUser: metadata.isAssignedToCurrentUser,
+                                             hashtags: metadata.hashtags,
+                                             resolvedSourceDefaults: sourceDefaults[reminder.calendar.calendarIdentifier, default: []])
+                    }
+                    self.publish(items: events + mapped, sources: fetchedSources, token: token)
+                }
             }
         }
     }
 
     func setReminder(_ item: FamicalItem, completed: Bool) {
-        guard let reminder = store.calendarItem(withIdentifier: item.id) as? EKReminder else {
-            errorMessage = "Erinnerung nicht mehr verfügbar. Bitte aktualisieren."
-            return
-        }
-        reminder.isCompleted = completed
-        if completed { reminder.completionDate = Date() } else { reminder.completionDate = nil }
-        do {
-            try store.save(reminder, commit: true)
-        } catch {
-            errorMessage = "Erinnerung konnte nicht gespeichert werden: \(error.localizedDescription)"
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            guard let reminder = self.store.calendarItem(withIdentifier: item.id) as? EKReminder else {
+                DispatchQueue.main.async { self.errorMessage = "Erinnerung nicht mehr verfügbar. Bitte aktualisieren." }
+                return
+            }
+            reminder.isCompleted = completed
+            reminder.completionDate = completed ? Date() : nil
+            do {
+                try self.store.save(reminder, commit: true)
+            } catch {
+                DispatchQueue.main.async {
+                    self.errorMessage = "Erinnerung konnte nicht gespeichert werden: \(error.localizedDescription)"
+                }
+            }
         }
     }
 
@@ -198,7 +222,8 @@ final class EventKitService: ObservableObject {
     private func makeItem(id: String, title: String, notes: String, start: Date, end: Date,
                           allDay: Bool, sourceID: String, sourceTitle: String, reminder: Bool,
                           completed: Bool, preferences: AppPreferences, assigneeNames: [String] = [],
-                          isAssignedToCurrentUser: Bool = false, hashtags: [String] = []) -> FamicalItem {
+                          isAssignedToCurrentUser: Bool = false, hashtags: [String] = [],
+                          resolvedSourceDefaults: [String]? = nil) -> FamicalItem {
         let members = PersonAssignmentResolver.memberIDs(title: title,
                                                          notes: notes,
                                                          sourceID: sourceID,
@@ -208,10 +233,40 @@ final class EventKitService: ObservableObject {
                                                          automaticMatching: preferences.automaticPersonMatching,
                                                          assigneeNames: assigneeNames,
                                                          isAssignedToCurrentUser: isAssignedToCurrentUser,
-                                                         hashtags: hashtags)
+                                                         hashtags: hashtags,
+                                                         resolvedSourceDefaults: resolvedSourceDefaults)
         return FamicalItem(id: id, title: title, notes: notes, start: start, end: end,
                            allDay: allDay, memberIDs: members, isReminder: reminder,
                            isCompleted: completed, calendarTitle: sourceTitle)
+    }
+
+    private func fetchSources(canReadEvents: Bool, canReadReminders: Bool) -> [CalendarSource] {
+        let eventSources = canReadEvents ? store.calendars(for: .event).map {
+            CalendarSource(id: $0.calendarIdentifier, title: $0.title, kind: .event, calendar: $0)
+        } : []
+        let reminderSources = canReadReminders ? store.calendars(for: .reminder).map {
+            CalendarSource(id: $0.calendarIdentifier, title: $0.title, kind: .reminder, calendar: $0)
+        } : []
+        return eventSources + reminderSources
+    }
+
+    private func sourceDefaults(for sources: [CalendarSource],
+                                preferences: AppPreferences) -> [String: [String]] {
+        Dictionary(sources.map { source in
+            (source.id, PersonAssignmentResolver.sourceDefaultIDs(sourceID: source.id,
+                                                                  sourceTitle: source.title,
+                                                                  members: preferences.members,
+                                                                  sourceAssignments: preferences.sourceAssignments))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func publish(items: [FamicalItem], sources: [CalendarSource], token: UUID) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.refreshToken == token else { return }
+            self.sources = sources
+            self.items = items
+            if self.hasFullAccess { self.errorMessage = nil }
+        }
     }
 
     private func permissionState(for entityType: EKEntityType) -> PermissionState {
