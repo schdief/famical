@@ -225,7 +225,7 @@ struct CalendarHomeView: View {
                         dayColumn(day, items: items, today: Calendar.famical.isDate(day, inSameDayAs: model.now))
                             .frame(width: Calendar.famical.isDate(day, inSameDayAs: model.now)
                                    ? max(205, geometry.size.width * 0.24)
-                                   : max(125, geometry.size.width * 0.14))
+                                   : max(134, geometry.size.width * 0.145))
                     }
                 }
             }
@@ -259,34 +259,71 @@ struct CalendarHomeView: View {
         }
         let nowDividerIndex = NowDivider.insertionIndex(in: timedItems, at: model.now)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.formatWeekday(date)).font(.caption).foregroundColor(.secondary)
-                    Text(date.formatted(.dateTime.day())).font(.title2.bold())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.formatWeekday(date))
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .center, spacing: 4) {
+                    Text(date.formatted(.dateTime.day()))
+                        .font(.title2.bold())
+                        .lineLimit(1)
+                        .fixedSize()
+                    Spacer(minLength: 4)
+                    weatherBadge(for: date, today: today)
                 }
-                Spacer(minLength: 3)
-                weatherBadge(for: date, today: today)
-            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(today ? Color.orange.opacity(0.12) : Color.clear)
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(birthdays) { item in itemCard(item, compact: true, day: date) }
-                    ForEach(spanning) { item in itemCard(item, compact: true, day: date) }
-                    ForEach(allDayEvents) { item in itemCard(item, compact: true, day: date) }
-                    ForEach(pinnedReminders) { item in itemCard(item, compact: true, day: date) }
-                    if dayItems.isEmpty && dayReminders.isEmpty && birthdays.isEmpty {
-                        Text("Keine Termine").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity).padding(.top, 22)
-                    }
-                    ForEach(0...timedItems.count, id: \.self) { index in
-                        if today && index == nowDividerIndex {
-                            nowDivider
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(today ? Color.orange.opacity(0.12) : Color.clear)
+
+            if !birthdays.isEmpty {
+                VStack(spacing: 5) {
+                    ForEach(birthdays) { item in birthdayCard(item) }
+                }
+                .padding(.horizontal, 7)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+            }
+
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(spanning) { item in itemCard(item, compact: true, day: date) }
+                        ForEach(allDayEvents) { item in itemCard(item, compact: true, day: date) }
+                        ForEach(pinnedReminders) { item in itemCard(item, compact: true, day: date) }
+                        if dayItems.isEmpty && dayReminders.isEmpty && birthdays.isEmpty {
+                            Text("Keine Termine").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity).padding(.top, 22)
                         }
-                        if index < timedItems.count {
-                            let item = timedItems[index]
-                            itemCard(item, compact: false, day: date)
+                        ForEach(0...timedItems.count, id: \.self) { index in
+                            if today && index == nowDividerIndex {
+                                nowDivider.id("famical-now-divider")
+                            }
+                            if index < timedItems.count {
+                                let item = timedItems[index]
+                                itemCard(item, compact: false, day: date)
+                            }
                         }
                     }
-                }.padding(7)
+                    .padding(7)
+                }
+                .onAppear {
+                    if today { scheduleScrollToNowDivider(using: proxy) }
+                }
+                .onChange(of: scenePhase) { phase in
+                    if today && phase == .active { scheduleScrollToNowDivider(using: proxy) }
+                }
+                .onChange(of: nowDividerIndex) { _ in
+                    if today { scheduleScrollToNowDivider(using: proxy) }
+                }
+                .onChange(of: timedItems.isEmpty) { isEmpty in
+                    if today && !isEmpty { scheduleScrollToNowDivider(using: proxy) }
+                }
+                .onChange(of: model.lastRefreshDate) { _ in
+                    if today { scheduleScrollToNowDivider(using: proxy) }
+                }
             }
         }
         .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1) }
@@ -323,14 +360,21 @@ struct CalendarHomeView: View {
             ForEach(Array(days.enumerated()), id: \.offset) { _, day in
                 VStack(alignment: .leading, spacing: 4) {
                     if title == "Alle" {
-                        Text(model.formatShortDay(day)).font(.caption2.weight(.bold)).foregroundColor(.secondary)
+                        Text(model.formatShortDay(day))
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
                     ForEach(items.filter { item in
                         item.isReminder
                             ? ReminderTimeline.isVisible(item, on: day, today: model.now)
                             : item.occurs(on: day)
                     }.sorted { $0.start < $1.start }) { item in
-                        itemCard(item, compact: true, day: day)
+                        if item.isBirthday {
+                            birthdayCard(item, compact: true)
+                        } else {
+                            itemCard(item, compact: true, day: day)
+                        }
                     }
                 }.frame(width: 142, alignment: .topLeading).frame(minHeight: 84, alignment: .topLeading).padding(5)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1) }
@@ -339,13 +383,24 @@ struct CalendarHomeView: View {
     }
 
     private func timelineView(_ items: [FamicalItem]) -> some View {
-        let bounds = TimelineBounds.calculate(items: items)
+        let calculatedBounds = TimelineBounds.calculate(items: items)
+        let currentHour = Calendar.famical.component(.hour, from: model.now)
+        let bounds = TimelineBounds(startHour: min(calculatedBounds.startHour, currentHour),
+                                    endHour: max(calculatedBounds.endHour, min(24, currentHour + 1)))
         let hourHeight: CGFloat = 66
-        return ScrollView([.horizontal, .vertical], showsIndicators: true) {
-            timelineContent(items: items, bounds: bounds, hourHeight: hourHeight)
-        }.background(Color(uiColor: .secondarySystemGroupedBackground))
+        return ScrollViewReader { proxy in
+            ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                timelineContent(items: items, bounds: bounds, hourHeight: hourHeight)
+            }
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
+            .onAppear { scheduleScrollToHour(currentHour, using: proxy) }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { scheduleScrollToHour(currentHour, using: proxy) }
+            }
+            .onChange(of: currentHour) { hour in scheduleScrollToHour(hour, using: proxy) }
+        }
     }
 
     private func timelineContent(items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
@@ -364,6 +419,7 @@ struct CalendarHomeView: View {
             ForEach(bounds.startHour..<bounds.endHour, id: \.self) { hour in
                 Text(String(format: "%02d:00", hour)).font(.caption2).foregroundColor(.secondary)
                     .frame(width: 48, height: hourHeight, alignment: .top)
+                    .id("hour-\(hour)")
             }
         }
     }
@@ -400,13 +456,21 @@ struct CalendarHomeView: View {
 
     private func timelineDayHeader(day: Date, spanning: [FamicalItem], pinned: [FamicalItem]) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(model.formatWeekday(day, abbreviated: true)).font(.caption)
+            Text(model.formatWeekday(day, abbreviated: true)).font(.caption).lineLimit(1)
             Text(day.formatted(.dateTime.day())).font(.headline)
             ForEach(spanning) { item in
-                itemCard(item, compact: true, day: day)
+                if item.isBirthday {
+                    birthdayCard(item, compact: true)
+                } else {
+                    itemCard(item, compact: true, day: day)
+                }
             }
             ForEach(pinned) { item in
-                itemCard(item, compact: true, day: day)
+                if item.isBirthday {
+                    birthdayCard(item, compact: true)
+                } else {
+                    itemCard(item, compact: true, day: day)
+                }
             }
         }
         .frame(width: 155, alignment: .topLeading)
@@ -426,9 +490,15 @@ struct CalendarHomeView: View {
                 let hour = Calendar.famical.component(.hour, from: item.start)
                 let minute = Calendar.famical.component(.minute, from: item.start)
                 let duration = max(0.5, item.end.timeIntervalSince(item.start) / 3600)
-                itemCard(item, compact: true, day: day)
-                    .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
-                    .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
+                if item.isBirthday {
+                    birthdayCard(item, compact: true)
+                        .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
+                        .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
+                } else {
+                    itemCard(item, compact: true, day: day)
+                        .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
+                        .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
+                }
             }
             if Calendar.famical.isDate(day, inSameDayAs: model.now) {
                 let hour = Calendar.famical.component(.hour, from: model.now)
@@ -469,9 +539,6 @@ struct CalendarHomeView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    if item.isBirthday {
-                        birthdayCakeIcon
-                    }
                     if item.isMultiDay && !item.isReminder,
                        let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
                         Text(timeLabel).font(.caption2.bold()).foregroundColor(.secondary)
@@ -516,6 +583,69 @@ struct CalendarHomeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .saturation(item.isPast(at: model.now) ? 0.3 : 1)
         .opacity(item.isPast(at: model.now) ? 0.48 : 1)
+    }
+
+    private func birthdayCard(_ item: FamicalItem, compact: Bool = false) -> some View {
+        let gradientColors = colorScheme == .dark
+            ? [Color(hex: "#754313"), Color(hex: "#82344A")]
+            : [Color(hex: "#B56A16"), Color(hex: "#C94C61")]
+        let assignedMembers = item.memberIDs.filter { $0 != "all" }
+        return HStack(spacing: compact ? 7 : 9) {
+            ZStack {
+                Circle()
+                    .fill(Color.white.opacity(colorScheme == .dark ? 0.16 : 0.22))
+                    .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
+                birthdayCakeBadge(compact: compact)
+                    .foregroundColor(.white)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.system(size: compact ? 11 : 14, weight: .bold))
+                    .foregroundColor(.white)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !assignedMembers.isEmpty {
+                    HStack(spacing: 3) {
+                        ForEach(assignedMembers, id: \.self) { id in
+                            if let member = preferences.value.members.first(where: { $0.id == id }) {
+                                Text(member.name)
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Color.white.opacity(0.18))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "sparkles")
+                .font(.system(size: compact ? 13 : 16, weight: .semibold))
+                .foregroundColor(Color(hex: "#FFE5A0"))
+        }
+        .padding(compact ? 8 : 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color(hex: colorScheme == .dark ? "#F3C66E" : "#E5AC52"), lineWidth: 1.5)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Geburtstag: \(item.title)")
+    }
+
+    @ViewBuilder
+    private func birthdayCakeBadge(compact: Bool) -> some View {
+        if #available(iOS 16.0, *) {
+            Image(systemName: "birthday.cake.fill")
+                .font(.system(size: compact ? 16 : 18, weight: .semibold))
+        } else {
+            Text("🎂")
+                .font(.system(size: compact ? 16 : 18))
+        }
     }
 
     private func filteredItems(_ items: [FamicalItem]) -> [FamicalItem] {
@@ -572,18 +702,6 @@ struct CalendarHomeView: View {
         }
     }
 
-    private var birthdayCakeIcon: some View {
-        Group {
-            if #available(iOS 16.0, *) {
-                Image(systemName: "birthday.cake.fill")
-            } else {
-                Text("🎂")
-            }
-        }
-        .font(.caption2)
-        .accessibilityLabel("Geburtstag")
-    }
-
     private func weatherColor(_ kind: WeatherConditionKind) -> Color {
         switch kind {
         case .sun: return .orange
@@ -605,6 +723,22 @@ struct CalendarHomeView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Jetzt, \(model.formatTime(model.now))")
         .padding(.vertical, 1)
+    }
+
+    private func scheduleScrollToNowDivider(using proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                proxy.scrollTo("famical-now-divider", anchor: UnitPoint(x: 0.5, y: 0.25))
+            }
+        }
+    }
+
+    private func scheduleScrollToHour(_ hour: Int, using proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                proxy.scrollTo("hour-\(hour)", anchor: .top)
+            }
+        }
     }
 
     private func openStore(_ url: String) {
