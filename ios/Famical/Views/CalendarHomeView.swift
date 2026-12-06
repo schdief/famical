@@ -411,7 +411,8 @@ struct CalendarHomeView: View {
                 itemCard(item, compact: true, day: day)
             }
         }
-        .frame(width: 155, minHeight: 62, alignment: .topLeading)
+        .frame(width: 155, alignment: .topLeading)
+        .frame(minHeight: 62, alignment: .topLeading)
         .padding(.horizontal, 5)
     }
 
