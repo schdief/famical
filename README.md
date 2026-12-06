@@ -2,7 +2,7 @@
 
 Famical is a native SwiftUI family calendar for iPad and iPhone, built for iOS/iPadOS 15 and later. It reads Apple Calendar events and Apple Reminders directly on the device through EventKit; calendar and reminder data is not sent to Famical servers.
 
-The compact display is designed for a wall-mounted iPad, including iPad Air 2 on iPadOS 15, and adapts to iPhone. Choose Columns, People, or Timeline view; filter by family member; and configure the visible date range and calendars in Settings.
+The compact display is designed for a wall-mounted iPad, including iPad Air 2 on iPadOS 15, and adapts to iPhone. Choose Columns, People, or Timeline view; filter by family member; and configure the visible date range and calendars in Settings. The 3-day, 7-day, and week settings control how many columns fit across the screen; all three views scroll through a 14-day horizon.
 
 ## Features
 

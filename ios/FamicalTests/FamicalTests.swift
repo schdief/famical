@@ -25,13 +25,45 @@ final class FamicalTests: XCTestCase {
         formatter.timeZone = calendar.timeZone
         let date = try XCTUnwrap(formatter.date(from: "2025-02-05T12:00:00+01:00"))
         let seven = CalendarRange.sevenDays.dates(around: date, calendar: calendar)
-        XCTAssertEqual(seven.count, 7)
+        XCTAssertEqual(seven.count, 14)
         XCTAssertEqual(calendar.component(.day, from: seven[0]), 5)
-        XCTAssertEqual(CalendarRange.threeDays.dates(around: date, calendar: calendar).count, 3)
+        XCTAssertEqual(CalendarRange.threeDays.dates(around: date, calendar: calendar).count, 14)
         let week = CalendarRange.week.dates(around: date, calendar: calendar)
-        XCTAssertEqual(week.count, 7)
+        XCTAssertEqual(week.count, 14)
         XCTAssertEqual(calendar.component(.weekday, from: week[0]), 2)
         XCTAssertEqual(calendar.component(.day, from: week[0]), 3)
+    }
+
+    func testEveryRangeExposesFourteenDaysAndFetchWindow() throws {
+        let calendar = Calendar.famical
+        let selectedDate = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 2, day: 5, hour: 12)))
+        let model = CalendarViewModel()
+        model.selectedDate = selectedDate
+
+        for range in CalendarRange.allCases {
+            model.selectedRange = range
+            XCTAssertEqual(range.dates(around: selectedDate, calendar: calendar).count, 14)
+            XCTAssertEqual(model.visibleDays.count, 14)
+            let window = try XCTUnwrap(range.window(around: selectedDate, calendar: calendar))
+            XCTAssertEqual(calendar.dateComponents([.day], from: window.start, to: window.end).day, 14)
+        }
+    }
+
+    func testThreeDayColumnWidthsFillViewportAcrossCalendarViews() throws {
+        let calendar = Calendar.famical
+        let today = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 2, day: 5, hour: 12)))
+        let days = CalendarRange.threeDays.dates(around: today, calendar: calendar)
+        let columnWidths = CalendarColumnLayout.widths(for: days, range: .threeDays,
+                                                       availableWidth: 390, today: today)
+        XCTAssertEqual(columnWidths.count, 14)
+        XCTAssertEqual(columnWidths.prefix(3).reduce(0, +), 390, accuracy: 0.0001)
+        XCTAssertEqual(columnWidths[0], 130, accuracy: 0.0001)
+        let peopleWidths = CalendarColumnLayout.widths(for: days, range: .threeDays,
+                                                       availableWidth: 390 - 92, today: today)
+        let timelineWidths = CalendarColumnLayout.widths(for: days, range: .threeDays,
+                                                         availableWidth: 390 - 64, today: today)
+        XCTAssertEqual(peopleWidths.prefix(3).reduce(0, +), 298, accuracy: 0.0001)
+        XCTAssertEqual(timelineWidths.prefix(3).reduce(0, +), 326, accuracy: 0.0001)
     }
 
     func testTimelineBoundsIncludeActiveEventsAndPreserveComfortableDefaults() {

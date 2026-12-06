@@ -219,13 +219,15 @@ struct CalendarHomeView: View {
 
     private func columnsView(_ items: [FamicalItem]) -> some View {
         GeometryReader { geometry in
+            let columnWidths = CalendarColumnLayout.widths(for: model.visibleDays,
+                                                            range: model.selectedRange,
+                                                            availableWidth: geometry.size.width,
+                                                            today: model.now)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
-                    ForEach(Array(model.visibleDays.enumerated()), id: \.offset) { _, day in
+                    ForEach(Array(model.visibleDays.enumerated()), id: \.offset) { index, day in
                         dayColumn(day, items: items, today: Calendar.famical.isDate(day, inSameDayAs: model.now))
-                            .frame(width: Calendar.famical.isDate(day, inSameDayAs: model.now)
-                                   ? max(205, geometry.size.width * 0.24)
-                                   : max(134, geometry.size.width * 0.145))
+                            .frame(width: columnWidths[index])
                     }
                 }
             }
@@ -332,32 +334,44 @@ struct CalendarHomeView: View {
     private func peopleView(_ items: [FamicalItem]) -> some View {
         let members = preferences.value.members
         let shared = items.filter { $0.memberIDs.count > 1 || $0.memberIDs.contains("all") }
-        return ScrollView([.horizontal, .vertical], showsIndicators: true) {
-            VStack(spacing: 0) {
-                matrixRow(title: "Alle", color: "#4A8D87", date: nil, items: shared, days: model.visibleDays)
-                ForEach(members.filter { $0.id != "all" }) { member in
-                    let rowItems = items.filter { item in
-                        item.memberIDs.contains(member.id) &&
-                        (preferences.value.showSharedEventsInPeopleRows || !item.memberIDs.contains("all") && item.memberIDs.count == 1)
-                    }.sorted { lhs, rhs in
-                        if lhs.isBirthday != rhs.isBirthday { return lhs.isBirthday }
-                        if lhs.isMultiDay != rhs.isMultiDay { return lhs.isMultiDay }
-                        return lhs.start < rhs.start
+        return GeometryReader { geometry in
+            let dayColumnWidths = CalendarColumnLayout.widths(for: model.visibleDays,
+                                                              range: model.selectedRange,
+                                                              availableWidth: geometry.size.width - 92,
+                                                              today: model.now,
+                                                              minimumRegularWidth: 110,
+                                                              emphasizedMinimumWidth: 160)
+            ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                VStack(spacing: 0) {
+                    matrixRow(title: "Alle", color: "#4A8D87", items: shared,
+                              days: model.visibleDays, dayColumnWidths: dayColumnWidths)
+                    ForEach(members.filter { $0.id != "all" }) { member in
+                        let rowItems = items.filter { item in
+                            item.memberIDs.contains(member.id) &&
+                            (preferences.value.showSharedEventsInPeopleRows || !item.memberIDs.contains("all") && item.memberIDs.count == 1)
+                        }.sorted { lhs, rhs in
+                            if lhs.isBirthday != rhs.isBirthday { return lhs.isBirthday }
+                            if lhs.isMultiDay != rhs.isMultiDay { return lhs.isMultiDay }
+                            return lhs.start < rhs.start
+                        }
+                        matrixRow(title: member.name, color: member.color, items: rowItems,
+                                  days: model.visibleDays, dayColumnWidths: dayColumnWidths)
                     }
-                    matrixRow(title: member.name, color: member.color, date: nil, items: rowItems, days: model.visibleDays)
                 }
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
     }
 
-    private func matrixRow(title: String, color: String, date: Date?, items: [FamicalItem], days: [Date]) -> some View {
+    private func matrixRow(title: String, color: String, items: [FamicalItem], days: [Date],
+                           dayColumnWidths: [CGFloat]) -> some View {
         HStack(spacing: 0) {
-            Text(title).font(.caption.weight(.bold)).foregroundColor(Color(hex: color)).frame(width: 92, alignment: .leading).padding(8)
+            Text(title).font(.caption.weight(.bold)).foregroundColor(Color(hex: color)).padding(8)
+                .frame(width: 92, alignment: .leading)
                 .background(Color(uiColor: .secondarySystemGroupedBackground))
-            ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+            ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                 VStack(alignment: .leading, spacing: 4) {
                     if title == "Alle" {
                         Text(model.formatShortDay(day))
@@ -376,7 +390,8 @@ struct CalendarHomeView: View {
                             itemCard(item, compact: true, day: day)
                         }
                     }
-                }.frame(width: 142, alignment: .topLeading).frame(minHeight: 84, alignment: .topLeading).padding(5)
+                }.padding(5).frame(width: dayColumnWidths[index], alignment: .topLeading)
+                    .frame(minHeight: 84, alignment: .topLeading)
                     .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.08)).frame(width: 1) }
             }
         }.overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1) }
@@ -388,26 +403,37 @@ struct CalendarHomeView: View {
         let bounds = TimelineBounds(startHour: min(calculatedBounds.startHour, currentHour),
                                     endHour: max(calculatedBounds.endHour, min(24, currentHour + 1)))
         let hourHeight: CGFloat = 66
-        return ScrollViewReader { proxy in
-            ScrollView([.horizontal, .vertical], showsIndicators: true) {
-                timelineContent(items: items, bounds: bounds, hourHeight: hourHeight)
+        return GeometryReader { geometry in
+            let dayColumnWidths = CalendarColumnLayout.widths(for: model.visibleDays,
+                                                              range: model.selectedRange,
+                                                              availableWidth: geometry.size.width - 64,
+                                                              today: model.now,
+                                                              minimumRegularWidth: 120,
+                                                              emphasizedMinimumWidth: 160)
+            ScrollViewReader { proxy in
+                ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                    timelineContent(items: items, bounds: bounds, hourHeight: hourHeight,
+                                    dayColumnWidths: dayColumnWidths)
+                }
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
+                .onAppear { scheduleScrollToHour(currentHour, using: proxy) }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active { scheduleScrollToHour(currentHour, using: proxy) }
+                }
+                .onChange(of: currentHour) { hour in scheduleScrollToHour(hour, using: proxy) }
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
-            .onAppear { scheduleScrollToHour(currentHour, using: proxy) }
-            .onChange(of: scenePhase) { phase in
-                if phase == .active { scheduleScrollToHour(currentHour, using: proxy) }
-            }
-            .onChange(of: currentHour) { hour in scheduleScrollToHour(hour, using: proxy) }
         }
     }
 
-    private func timelineContent(items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+    private func timelineContent(items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat,
+                                 dayColumnWidths: [CGFloat]) -> some View {
         HStack(alignment: .top, spacing: 0) {
             timelineHourLabels(bounds: bounds, hourHeight: hourHeight)
-            ForEach(model.visibleDays, id: \.self) { day in
-                timelineDayColumn(day: day, items: items, bounds: bounds, hourHeight: hourHeight)
+            ForEach(Array(model.visibleDays.enumerated()), id: \.offset) { index, day in
+                timelineDayColumn(day: day, items: items, bounds: bounds,
+                                  hourHeight: hourHeight, width: dayColumnWidths[index])
             }
         }
         .padding(8)
@@ -424,7 +450,8 @@ struct CalendarHomeView: View {
         }
     }
 
-    private func timelineDayColumn(day: Date, items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+    private func timelineDayColumn(day: Date, items: [FamicalItem], bounds: TimelineBounds,
+                                   hourHeight: CGFloat, width: CGFloat) -> some View {
         let dayItems = items.filter {
             !$0.allDay && !$0.isMultiDay && $0.occurs(on: day) &&
             (!$0.isReminder || ReminderTimeline.isTimed($0, on: day))
@@ -437,8 +464,8 @@ struct CalendarHomeView: View {
         let pinned = timelinePinnedItems(on: day, items: items)
 
         return VStack(spacing: 0) {
-            timelineDayHeader(day: day, spanning: spanning, pinned: pinned)
-            timelineDayGrid(day: day, items: dayItems, bounds: bounds, hourHeight: hourHeight)
+            timelineDayHeader(day: day, spanning: spanning, pinned: pinned, width: width)
+            timelineDayGrid(day: day, items: dayItems, bounds: bounds, hourHeight: hourHeight, width: width)
         }
         .overlay(alignment: .trailing) {
             Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
@@ -454,7 +481,8 @@ struct CalendarHomeView: View {
         return allDay + reminders
     }
 
-    private func timelineDayHeader(day: Date, spanning: [FamicalItem], pinned: [FamicalItem]) -> some View {
+    private func timelineDayHeader(day: Date, spanning: [FamicalItem], pinned: [FamicalItem],
+                                   width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(model.formatWeekday(day, abbreviated: true)).font(.caption).lineLimit(1)
             Text(day.formatted(.dateTime.day())).font(.headline)
@@ -473,12 +501,13 @@ struct CalendarHomeView: View {
                 }
             }
         }
-        .frame(width: 155, alignment: .topLeading)
-        .frame(minHeight: 62, alignment: .topLeading)
         .padding(.horizontal, 5)
+        .frame(width: width, alignment: .topLeading)
+        .frame(minHeight: 62, alignment: .topLeading)
     }
 
-    private func timelineDayGrid(day: Date, items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+    private func timelineDayGrid(day: Date, items: [FamicalItem], bounds: TimelineBounds,
+                                 hourHeight: CGFloat, width: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 0) {
                 ForEach(bounds.startHour..<bounds.endHour, id: \.self) { _ in
@@ -492,11 +521,11 @@ struct CalendarHomeView: View {
                 let duration = max(0.5, item.end.timeIntervalSince(item.start) / 3600)
                 if item.isBirthday {
                     birthdayCard(item, compact: true)
-                        .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
+                        .frame(width: max(0, width - 12), height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
                         .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
                 } else {
                     itemCard(item, compact: true, day: day)
-                        .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
+                        .frame(width: max(0, width - 12), height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
                         .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
                 }
             }
@@ -507,7 +536,7 @@ struct CalendarHomeView: View {
                     .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
             }
         }
-        .frame(width: 155, height: CGFloat(bounds.endHour - bounds.startHour) * hourHeight, alignment: .topLeading)
+        .frame(width: width, height: CGFloat(bounds.endHour - bounds.startHour) * hourHeight, alignment: .topLeading)
     }
 
     private func itemCard(_ item: FamicalItem, compact: Bool, day: Date? = nil) -> some View {
@@ -590,40 +619,35 @@ struct CalendarHomeView: View {
             ? [Color(hex: "#754313"), Color(hex: "#82344A")]
             : [Color(hex: "#B56A16"), Color(hex: "#C94C61")]
         let assignedMembers = item.memberIDs.filter { $0 != "all" }
-        return HStack(spacing: compact ? 7 : 9) {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(colorScheme == .dark ? 0.16 : 0.22))
-                    .frame(width: compact ? 32 : 38, height: compact ? 32 : 38)
-                birthdayCakeBadge(compact: compact)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                birthdayCakeBadge(compact: true)
                     .foregroundColor(.white)
+                Text("GEBURTSTAG")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundColor(.white.opacity(0.88))
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .font(.system(size: compact ? 11 : 14, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !assignedMembers.isEmpty {
-                    HStack(spacing: 3) {
-                        ForEach(assignedMembers, id: \.self) { id in
-                            if let member = preferences.value.members.first(where: { $0.id == id }) {
-                                Text(member.name)
-                                    .font(.system(size: 8, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 2)
-                                    .background(Color.white.opacity(0.18))
-                                    .clipShape(Capsule())
-                            }
+            Text(item.title)
+                .font(.system(size: compact ? 12 : 13, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if !assignedMembers.isEmpty {
+                HStack(spacing: 3) {
+                    ForEach(assignedMembers, id: \.self) { id in
+                        if let member = preferences.value.members.first(where: { $0.id == id }) {
+                            Text(member.name)
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.white.opacity(0.18))
+                                .clipShape(Capsule())
                         }
                     }
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "sparkles")
-                .font(.system(size: compact ? 13 : 16, weight: .semibold))
-                .foregroundColor(Color(hex: "#FFE5A0"))
         }
         .padding(compact ? 8 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -641,10 +665,10 @@ struct CalendarHomeView: View {
     private func birthdayCakeBadge(compact: Bool) -> some View {
         if #available(iOS 16.0, *) {
             Image(systemName: "birthday.cake.fill")
-                .font(.system(size: compact ? 16 : 18, weight: .semibold))
+                .font(.system(size: compact ? 12 : 13, weight: .semibold))
         } else {
             Text("🎂")
-                .font(.system(size: compact ? 16 : 18))
+                .font(.system(size: compact ? 12 : 13))
         }
     }
 

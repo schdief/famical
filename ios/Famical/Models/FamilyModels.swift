@@ -93,21 +93,17 @@ enum CalendarRange: String, CaseIterable, Identifiable, Equatable {
     func dates(around date: Date, calendar: Calendar = .famical) -> [Date] {
         let day = calendar.startOfDay(for: date)
         let start: Date
-        let count: Int
         switch self {
         case .sevenDays:
             start = day
-            count = 7
         case .threeDays:
             start = day
-            count = 3
         case .week:
             let weekday = calendar.component(.weekday, from: day)
             let mondayOffset = (weekday + 5) % 7
             start = calendar.date(byAdding: .day, value: -mondayOffset, to: day) ?? day
-            count = 7
         }
-        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+        return (0..<14).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
     }
 
     func window(around date: Date, calendar: Calendar = .famical) -> DateInterval? {
@@ -116,6 +112,42 @@ enum CalendarRange: String, CaseIterable, Identifiable, Equatable {
             return nil
         }
         return DateInterval(start: first, end: end)
+    }
+}
+
+enum CalendarColumnLayout {
+    static func widths(for dates: [Date], range: CalendarRange, availableWidth: CGFloat,
+                       today: Date, minimumRegularWidth: CGFloat = 134,
+                       emphasizedMinimumWidth: CGFloat = 190,
+                       calendar: Calendar = .famical) -> [CGFloat] {
+        guard !dates.isEmpty else { return [] }
+        let pageSize = range == .threeDays ? 3 : 7
+        let width = max(0, availableWidth)
+        if range == .threeDays {
+            return Array(repeating: width / CGFloat(pageSize), count: dates.count)
+        }
+
+        var result = Array(repeating: CGFloat.zero, count: dates.count)
+        for pageStart in stride(from: 0, to: dates.count, by: pageSize) {
+            let pageEnd = min(pageStart + pageSize, dates.count)
+            let pageCount = pageEnd - pageStart
+            let pageIndices = pageStart..<pageEnd
+            let todayIndex = pageIndices.first { calendar.isDate(dates[$0], inSameDayAs: today) }
+            if let todayIndex {
+                let emphasizedWidth = max(emphasizedMinimumWidth, width * 0.19)
+                let regularWidth = max(minimumRegularWidth,
+                                       (width - emphasizedWidth) / CGFloat(max(1, pageCount - 1)))
+                for index in pageIndices {
+                    result[index] = index == todayIndex ? emphasizedWidth : regularWidth
+                }
+            } else {
+                let regularWidth = max(minimumRegularWidth, width / CGFloat(pageCount))
+                for index in pageIndices {
+                    result[index] = regularWidth
+                }
+            }
+        }
+        return result
     }
 }
 
