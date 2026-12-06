@@ -343,65 +343,102 @@ struct CalendarHomeView: View {
         let bounds = TimelineBounds.calculate(items: items)
         let hourHeight: CGFloat = 66
         return ScrollView([.horizontal, .vertical], showsIndicators: true) {
-            HStack(alignment: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    Text("UHR").font(.caption2.bold()).frame(height: 62)
-                    ForEach(bounds.startHour..<bounds.endHour, id: \.self) { hour in
-                        Text(String(format: "%02d:00", hour)).font(.caption2).foregroundColor(.secondary)
-                            .frame(width: 48, height: hourHeight, alignment: .top)
-                    }
-                }
-                ForEach(Array(model.visibleDays.enumerated()), id: \.offset) { _, day in
-                    let dayItems = items.filter {
-                        !$0.isReminder && !$0.allDay && !$0.isMultiDay && $0.occurs(on: day)
-                    }
-                    let spanning = items.filter { !$0.isReminder && $0.isMultiDay && $0.occurs(on: day) }
-                        .sorted { lhs, rhs in
-                            if lhs.isBirthday != rhs.isBirthday { return lhs.isBirthday }
-                            return lhs.start < rhs.start
-                        }
-                    VStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(model.formatWeekday(day, abbreviated: true)).font(.caption)
-                            Text(day.formatted(.dateTime.day())).font(.headline)
-                            ForEach(spanning) { item in itemCard(item, compact: true, day: day) }
-                            let pinned = items.filter {
-                                !$0.isReminder && !$0.isMultiDay && ($0.allDay && $0.occurs(on: day))
-                            } + items.filter {
-                                $0.isReminder && (Calendar.famical.isDate($0.start, inSameDayAs: day) ||
-                                    Calendar.famical.isDate(day, inSameDayAs: model.now) && $0.start < Calendar.famical.startOfDay(for: model.now))
-                            }
-                            ForEach(pinned.prefix(2)) { item in itemCard(item, compact: true, day: day) }
-                        }.frame(width: 155, minHeight: 62, alignment: .topLeading).padding(.horizontal, 5)
-                        ZStack(alignment: .topLeading) {
-                            VStack(spacing: 0) {
-                                ForEach(bounds.startHour..<bounds.endHour, id: \.self) { _ in
-                                    Rectangle().fill(Color.primary.opacity(0.04)).frame(height: hourHeight)
-                                        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1) }
-                                }
-                            }
-                            ForEach(dayItems) { item in
-                                let hour = Calendar.famical.component(.hour, from: item.start)
-                                let minute = Calendar.famical.component(.minute, from: item.start)
-                                let duration = max(0.5, item.end.timeIntervalSince(item.start) / 3600)
-                                itemCard(item, compact: true, day: day)
-                                    .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
-                                    .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
-                            }
-                            if Calendar.famical.isDate(day, inSameDayAs: model.now) {
-                                let hour = Calendar.famical.component(.hour, from: model.now)
-                                let minute = Calendar.famical.component(.minute, from: model.now)
-                                Rectangle().fill(Color.red).frame(height: 2)
-                                    .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
-                            }
-                        }.frame(width: 155, height: CGFloat(bounds.endHour - bounds.startHour) * hourHeight, alignment: .topLeading)
-                    }
-                    .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1) }
-                }
-            }.padding(8)
+            timelineContent(items: items, bounds: bounds, hourHeight: hourHeight)
         }.background(Color(uiColor: .secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.1)))
+    }
+
+    private func timelineContent(items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            timelineHourLabels(bounds: bounds, hourHeight: hourHeight)
+            ForEach(model.visibleDays, id: \.self) { day in
+                timelineDayColumn(day: day, items: items, bounds: bounds, hourHeight: hourHeight)
+            }
+        }
+        .padding(8)
+    }
+
+    private func timelineHourLabels(bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Text("UHR").font(.caption2.bold()).frame(height: 62)
+            ForEach(bounds.startHour..<bounds.endHour, id: \.self) { hour in
+                Text(String(format: "%02d:00", hour)).font(.caption2).foregroundColor(.secondary)
+                    .frame(width: 48, height: hourHeight, alignment: .top)
+            }
+        }
+    }
+
+    private func timelineDayColumn(day: Date, items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+        let dayItems = items.filter {
+            !$0.isReminder && !$0.allDay && !$0.isMultiDay && $0.occurs(on: day)
+        }
+        let spanning = items.filter { !$0.isReminder && $0.isMultiDay && $0.occurs(on: day) }
+            .sorted { lhs, rhs in
+                if lhs.isBirthday != rhs.isBirthday { return lhs.isBirthday }
+                return lhs.start < rhs.start
+            }
+        let pinned = timelinePinnedItems(on: day, items: items)
+
+        return VStack(spacing: 0) {
+            timelineDayHeader(day: day, spanning: spanning, pinned: pinned)
+            timelineDayGrid(day: day, items: dayItems, bounds: bounds, hourHeight: hourHeight)
+        }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1)
+        }
+    }
+
+    private func timelinePinnedItems(on day: Date, items: [FamicalItem]) -> [FamicalItem] {
+        let allDay = items.filter { !$0.isReminder && !$0.isMultiDay && $0.allDay && $0.occurs(on: day) }
+        let reminders = items.filter {
+            $0.isReminder &&
+            (Calendar.famical.isDate($0.start, inSameDayAs: day) ||
+             Calendar.famical.isDate(day, inSameDayAs: model.now) &&
+             $0.start < Calendar.famical.startOfDay(for: model.now))
+        }
+        return allDay + reminders
+    }
+
+    private func timelineDayHeader(day: Date, spanning: [FamicalItem], pinned: [FamicalItem]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(model.formatWeekday(day, abbreviated: true)).font(.caption)
+            Text(day.formatted(.dateTime.day())).font(.headline)
+            ForEach(spanning) { item in
+                itemCard(item, compact: true, day: day)
+            }
+            ForEach(pinned.prefix(2)) { item in
+                itemCard(item, compact: true, day: day)
+            }
+        }
+        .frame(width: 155, minHeight: 62, alignment: .topLeading)
+        .padding(.horizontal, 5)
+    }
+
+    private func timelineDayGrid(day: Date, items: [FamicalItem], bounds: TimelineBounds, hourHeight: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 0) {
+                ForEach(bounds.startHour..<bounds.endHour, id: \.self) { _ in
+                    Rectangle().fill(Color.primary.opacity(0.04)).frame(height: hourHeight)
+                        .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1) }
+                }
+            }
+            ForEach(items) { item in
+                let hour = Calendar.famical.component(.hour, from: item.start)
+                let minute = Calendar.famical.component(.minute, from: item.start)
+                let duration = max(0.5, item.end.timeIntervalSince(item.start) / 3600)
+                itemCard(item, compact: true, day: day)
+                    .frame(width: 143, height: max(42, min(CGFloat(duration) * hourHeight, 160)), alignment: .topLeading)
+                    .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
+            }
+            if Calendar.famical.isDate(day, inSameDayAs: model.now) {
+                let hour = Calendar.famical.component(.hour, from: model.now)
+                let minute = Calendar.famical.component(.minute, from: model.now)
+                Rectangle().fill(Color.red).frame(height: 2)
+                    .offset(y: CGFloat(hour - bounds.startHour) * hourHeight + CGFloat(minute) / 60 * hourHeight)
+            }
+        }
+        .frame(width: 155, height: CGFloat(bounds.endHour - bounds.startHour) * hourHeight, alignment: .topLeading)
     }
 
     private func itemCard(_ item: FamicalItem, compact: Bool, next: Bool = false, day: Date? = nil) -> some View {
