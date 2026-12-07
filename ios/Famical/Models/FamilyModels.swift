@@ -16,6 +16,109 @@ struct FamilyMember: Identifiable, Codable, Equatable {
     ]
 }
 
+enum SpecialOccasion: String, CaseIterable, Equatable {
+    case christmas
+    case nikolaus
+    case advent
+    case easter
+    case halloween
+    case newYear
+    case carnival
+    case birthday
+    case vacation
+    case schoolBreak
+
+    var priority: Int {
+        switch self {
+        case .christmas: return 0
+        case .nikolaus: return 1
+        case .easter: return 2
+        case .halloween: return 3
+        case .newYear: return 4
+        case .carnival: return 5
+        case .birthday: return 6
+        case .advent: return 7
+        case .vacation: return 8
+        case .schoolBreak: return 9
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .christmas: return "🎄"
+        case .nikolaus: return "🎅"
+        case .advent: return "🕯️"
+        case .easter: return "🐣"
+        case .halloween: return "🎃"
+        case .newYear: return "🎆"
+        case .carnival: return "🎭"
+        case .birthday: return "🎂"
+        case .vacation: return "🏖️"
+        case .schoolBreak: return "🎒"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .christmas: return "Weihnachten"
+        case .nikolaus: return "Nikolaus"
+        case .advent: return "Advent"
+        case .easter: return "Ostern"
+        case .halloween: return "Halloween"
+        case .newYear: return "Silvester & Neujahr"
+        case .carnival: return "Karneval"
+        case .birthday: return "Geburtstag"
+        case .vacation: return "Urlaub"
+        case .schoolBreak: return "Ferien"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .christmas, .nikolaus, .advent: return "snowflake"
+        case .easter, .vacation, .schoolBreak: return "sun.max.fill"
+        case .halloween, .carnival: return "sparkles"
+        case .newYear: return "star.fill"
+        case .birthday: return "gift.fill"
+        }
+    }
+
+    static func detect(title: String, calendarTitle: String = "", isReminder: Bool = false) -> SpecialOccasion? {
+        guard !isReminder else { return nil }
+        let matches = [normalize(title), normalize(calendarTitle)]
+            .compactMap(detectNormalized)
+        return matches.min { $0.priority < $1.priority }
+    }
+
+    static func primary(from items: [FamicalItem]) -> SpecialOccasion? {
+        items.compactMap(\.specialOccasion).min { $0.priority < $1.priority }
+    }
+
+    private static func normalize(_ value: String) -> String {
+        value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "de_DE"))
+    }
+
+    private static func detectNormalized(_ value: String) -> SpecialOccasion? {
+        guard !value.isEmpty else { return nil }
+        if containsAny(value, ["weihnachtsferien", "osterferien"]) { return .schoolBreak }
+        if containsAny(value, ["weihnacht", "heiligabend", "christkind", "christmas"]) { return .christmas }
+        if containsAny(value, ["nikolaus", "krampus"]) { return .nikolaus }
+        if containsAny(value, ["ostern", "oster", "karfreitag", "grundonnerstag", "palmsonntag", "easter"]) { return .easter }
+        if containsAny(value, ["halloween", "kurbis", "trick or treat"]) { return .halloween }
+        if containsAny(value, ["silvester", "neujahr", "new year"]) { return .newYear }
+        if containsAny(value, ["karneval", "fasching", "fastnacht", "rosenmontag"]) { return .carnival }
+        if containsAny(value, ["geburtstag", "birthday"]) { return .birthday }
+        if containsAny(value, ["advent"]) { return .advent }
+        if containsAny(value, ["urlaub", "reise", "vacation"]) { return .vacation }
+        if containsAny(value, ["ferien", "schulfrei"]) { return .schoolBreak }
+        return nil
+    }
+
+    private static func containsAny(_ value: String, _ keywords: [String]) -> Bool {
+        keywords.contains { value.contains($0) }
+    }
+}
+
 struct FamicalItem: Identifiable, Equatable {
     var id: String
     var title: String
@@ -28,11 +131,11 @@ struct FamicalItem: Identifiable, Equatable {
     var isCompleted: Bool = false
     var calendarTitle: String = ""
 
-    var isBirthday: Bool {
-        !isReminder &&
-        (title.localizedCaseInsensitiveContains("geburtstag") ||
-         calendarTitle.localizedCaseInsensitiveContains("geburtstag"))
+    var specialOccasion: SpecialOccasion? {
+        SpecialOccasion.detect(title: title, calendarTitle: calendarTitle, isReminder: isReminder)
     }
+
+    var isBirthday: Bool { specialOccasion == .birthday }
 
     var isMultiDay: Bool {
         let effectiveEnd = end > start ? end.addingTimeInterval(-1) : start

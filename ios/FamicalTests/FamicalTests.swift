@@ -247,6 +247,58 @@ final class FamicalTests: XCTestCase {
         XCTAssertFalse(reminder.isBirthday)
     }
 
+    func testSpecialOccasionDetectionCoversHolidaysAndTrips() {
+        let cases: [(String, SpecialOccasion)] = [
+            ("Weihnachten mit der Familie", .christmas),
+            ("Heiligabend", .christmas),
+            ("Weihnachtsmarkt", .christmas),
+            ("Christmas party", .christmas),
+            ("Nikolaus", .nikolaus),
+            ("2. Advent", .advent),
+            ("Ostersonntag", .easter),
+            ("Gründonnerstag", .easter),
+            ("Karfreitag", .easter),
+            ("Kürbis schnitzen", .halloween),
+            ("Trick or Treat", .halloween),
+            ("Silvester", .newYear),
+            ("Neujahr", .newYear),
+            ("New Year brunch", .newYear),
+            ("Karneval", .carnival),
+            ("Fasching", .carnival),
+            ("Rosenmontag", .carnival),
+            ("Familienurlaub", .vacation),
+            ("Vacation", .vacation),
+            ("Reise nach Italien", .vacation),
+            ("Sommerferien", .schoolBreak),
+            ("Schulfrei", .schoolBreak),
+            ("Geburtstag von Lena", .birthday),
+            ("Birthday party", .birthday)
+        ]
+        for (title, expected) in cases {
+            XCTAssertEqual(SpecialOccasion.detect(title: title), expected, "Failed to detect \(title)")
+        }
+        XCTAssertEqual(SpecialOccasion.detect(title: "Gründonnerstag"), .easter)
+        XCTAssertEqual(SpecialOccasion.detect(title: "Osterferien"), .schoolBreak)
+        XCTAssertEqual(SpecialOccasion.detect(title: "Weihnachtsferien"), .schoolBreak)
+        XCTAssertEqual(SpecialOccasion.detect(title: "Lena", calendarTitle: "Geburtstage"), .birthday)
+        XCTAssertEqual(SpecialOccasion.detect(title: "Geburtstag", calendarTitle: "Sommerferien"), .birthday)
+        XCTAssertNil(SpecialOccasion.detect(title: "Weihnachten", isReminder: true))
+    }
+
+    func testSpecialOccasionPrimaryUsesSpecificHolidayPriority() {
+        func item(_ title: String, calendarTitle: String = "") -> FamicalItem {
+            let date = Date()
+            return FamicalItem(id: title, title: title, notes: "", start: date, end: date,
+                               allDay: true, memberIDs: ["all"], isReminder: false,
+                               calendarTitle: calendarTitle)
+        }
+
+        XCTAssertEqual(SpecialOccasion.primary(from: [item("2. Advent"), item("Nikolaus")]), .nikolaus)
+        XCTAssertEqual(SpecialOccasion.primary(from: [item("Sommerferien"), item("Geburtstag")]), .birthday)
+        XCTAssertEqual(SpecialOccasion.primary(from: [item("Urlaub"), item("Heiligabend")]), .christmas)
+        XCTAssertEqual(SpecialOccasion.primary(from: [item("Weihnachtsferien")]), .schoolBreak)
+    }
+
     func testMultiDayOccurrenceAndProgressRespectExclusiveMidnightEnd() throws {
         let calendar = Calendar.famical
         let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 6, hour: 18)))
