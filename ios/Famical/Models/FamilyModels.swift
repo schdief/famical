@@ -16,7 +16,14 @@ struct FamilyMember: Identifiable, Codable, Equatable {
     ]
 }
 
-enum SpecialOccasion: String, CaseIterable, Equatable {
+enum SpecialOccasion: Equatable {
+    enum WasteBin: String {
+        case unspecified = "Mülltonne"
+        case blue = "Blaue Tonne"
+        case yellow = "Gelbe Tonne"
+        case black = "Schwarze Tonne"
+    }
+
     case christmas
     case nikolaus
     case advent
@@ -27,6 +34,7 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
     case birthday
     case vacation
     case schoolBreak
+    case wasteBin(WasteBin)
 
     var priority: Int {
         switch self {
@@ -40,6 +48,7 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
         case .advent: return 7
         case .vacation: return 8
         case .schoolBreak: return 9
+        case .wasteBin(let bin): return bin == .unspecified ? 11 : 10
         }
     }
 
@@ -55,6 +64,7 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
         case .birthday: return "🎂"
         case .vacation: return "🏖️"
         case .schoolBreak: return "🎒"
+        case .wasteBin: return "🗑️"
         }
     }
 
@@ -70,6 +80,7 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
         case .birthday: return "Geburtstag"
         case .vacation: return "Urlaub"
         case .schoolBreak: return "Ferien"
+        case .wasteBin: return "Müllabfuhr"
         }
     }
 
@@ -80,13 +91,13 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
         case .halloween, .carnival: return "sparkles"
         case .newYear: return "star.fill"
         case .birthday: return "gift.fill"
+        case .wasteBin: return "trash.fill"
         }
     }
 
     static func detect(title: String, calendarTitle: String = "", isReminder: Bool = false) -> SpecialOccasion? {
-        guard !isReminder else { return nil }
         let matches = [normalize(title), normalize(calendarTitle)]
-            .compactMap(detectNormalized)
+            .compactMap { detectNormalized($0, isReminder: isReminder) }
         return matches.min { $0.priority < $1.priority }
     }
 
@@ -98,8 +109,10 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
         value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "de_DE"))
     }
 
-    private static func detectNormalized(_ value: String) -> SpecialOccasion? {
+    private static func detectNormalized(_ value: String, isReminder: Bool) -> SpecialOccasion? {
         guard !value.isEmpty else { return nil }
+        if let bin = detectWasteBin(in: value) { return .wasteBin(bin) }
+        guard !isReminder else { return nil }
         if containsAny(value, ["weihnachtsferien", "osterferien"]) { return .schoolBreak }
         if containsAny(value, ["weihnacht", "heiligabend", "christkind", "christmas"]) { return .christmas }
         if containsAny(value, ["nikolaus", "krampus"]) { return .nikolaus }
@@ -112,6 +125,22 @@ enum SpecialOccasion: String, CaseIterable, Equatable {
         if containsAny(value, ["urlaub", "reise", "vacation"]) { return .vacation }
         if containsAny(value, ["ferien", "schulfrei"]) { return .schoolBreak }
         return nil
+    }
+
+    private static func detectWasteBin(in value: String) -> WasteBin? {
+        guard value.contains("tonne") else { return nil }
+        let words = value.split { !$0.isLetter && !$0.isNumber }
+        let names: [Substring] = ["tonne", "tonnen", "mulltonne", "mulltonnen"]
+        var fallback: WasteBin?
+        for index in words.indices where names.contains(words[index]) {
+            switch words[..<index].last {
+            case "blaue", "blauen": return .blue
+            case "gelbe", "gelben": return .yellow
+            case "schwarze", "schwarzen": return .black
+            default: fallback = .unspecified
+            }
+        }
+        return fallback
     }
 
     private static func containsAny(_ value: String, _ keywords: [String]) -> Bool {

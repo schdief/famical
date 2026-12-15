@@ -285,11 +285,34 @@ final class FamicalTests: XCTestCase {
         XCTAssertNil(SpecialOccasion.detect(title: "Weihnachten", isReminder: true))
     }
 
+    func testWasteBinsDecorateEventsAndRemindersRegardlessOfCaseAndPlural() {
+        let cases: [(String, SpecialOccasion.WasteBin)] = [
+            ("Blaue Tonne", .blue),
+            ("Die BLAUEN TONNEN runterbringen!", .blue),
+            ("gelbe tonne rausstellen", .yellow),
+            ("Abholung: GeLbE  ToNnEn", .yellow),
+            ("Mülltonnen: die gelben Tonnen rausstellen", .yellow),
+            ("Schwarze Tonne", .black),
+            ("Die schwarzen Mülltonnen", .black),
+            ("Tonne raus", .unspecified),
+            ("MÜLLTONNEN", .unspecified)
+        ]
+        for (title, bin) in cases {
+            for isReminder in [false, true] {
+                XCTAssertEqual(SpecialOccasion.detect(title: title, isReminder: isReminder), .wasteBin(bin), title)
+            }
+        }
+        XCTAssertEqual(SpecialOccasion.detect(title: "Tonnen raus", calendarTitle: "Gelbe Tonne", isReminder: true),
+                       .wasteBin(.yellow))
+        XCTAssertNil(SpecialOccasion.detect(title: "Regentonne kaufen"))
+        XCTAssertNil(SpecialOccasion.detect(title: "Tonnengewölbe besichtigen", isReminder: true))
+    }
+
     func testSpecialOccasionPrimaryUsesSpecificHolidayPriority() {
-        func item(_ title: String, calendarTitle: String = "") -> FamicalItem {
+        func item(_ title: String, calendarTitle: String = "", isReminder: Bool = false) -> FamicalItem {
             let date = Date()
             return FamicalItem(id: title, title: title, notes: "", start: date, end: date,
-                               allDay: true, memberIDs: ["all"], isReminder: false,
+                               allDay: true, memberIDs: ["all"], isReminder: isReminder,
                                calendarTitle: calendarTitle)
         }
 
@@ -297,6 +320,8 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(SpecialOccasion.primary(from: [item("Sommerferien"), item("Geburtstag")]), .birthday)
         XCTAssertEqual(SpecialOccasion.primary(from: [item("Urlaub"), item("Heiligabend")]), .christmas)
         XCTAssertEqual(SpecialOccasion.primary(from: [item("Weihnachtsferien")]), .schoolBreak)
+        XCTAssertEqual(SpecialOccasion.primary(from: [item("Tonnen"), item("Blaue Tonne", isReminder: true)]), .wasteBin(.blue))
+        XCTAssertEqual(SpecialOccasion.primary(from: [item("Gelbe Tonne"), item("Geburtstag")]), .birthday)
     }
 
     func testMultiDayOccurrenceAndProgressRespectExclusiveMidnightEnd() throws {

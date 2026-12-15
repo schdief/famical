@@ -2,6 +2,26 @@ import SwiftUI
 import UIKit
 import Combine
 
+private extension SpecialOccasion {
+    var isWasteBin: Bool {
+        if case .wasteBin = self { return true }
+        return false
+    }
+
+    var textColor: Color { isWasteBin ? .primary : .white }
+}
+
+private extension SpecialOccasion.WasteBin {
+    var iconColors: (foreground: Color, background: Color)? {
+        switch self {
+        case .blue: return (Color(hex: "#095BC8"), .white)
+        case .yellow: return (Color(hex: "#FFDA00"), Color(hex: "#302618"))
+        case .black: return (.black, .white)
+        case .unspecified: return nil
+        }
+    }
+}
+
 struct CalendarHomeView: View {
     @EnvironmentObject private var preferences: PreferencesStore
     @EnvironmentObject private var eventKit: EventKitService
@@ -335,7 +355,7 @@ struct CalendarHomeView: View {
         let nowDividerIndex = NowDivider.insertionIndex(in: timedItems, at: model.now)
         return VStack(alignment: .leading, spacing: 0) {
             dayHeader(date: date, today: today, columnWidth: columnWidth,
-                      primaryOccasion: SpecialOccasion.primary(from: occurringItems),
+                      primaryOccasion: SpecialOccasion.primary(from: occurringItems + dayReminders),
                       occasionItems: headerOccasionItems)
 
             if !birthdays.isEmpty {
@@ -390,7 +410,6 @@ struct CalendarHomeView: View {
 
     private func dayHeader(date: Date, today: Bool, columnWidth: CGFloat,
                            primaryOccasion: SpecialOccasion?, occasionItems: [FamicalItem]) -> some View {
-        let themed = primaryOccasion != nil
         let abbreviated = horizontalSizeClass == .regular ? columnWidth < 175 : columnWidth < 195
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -403,20 +422,19 @@ struct CalendarHomeView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                weatherBadge(for: date, today: today, themed: themed,
+                weatherBadge(for: date, today: today, themeColor: primaryOccasion?.textColor,
                              compact: horizontalSizeClass != .regular || columnWidth < 175)
             }
             if let primaryOccasion {
                 HStack(spacing: 5) {
-                    Text(primaryOccasion.emoji)
-                        .font(.system(size: 14))
+                    occasionIcon(primaryOccasion, size: 14)
                     Text(primaryOccasion.title)
                         .font(.system(size: 11, weight: .heavy))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
-                .foregroundColor(.white.opacity(0.94))
+                .foregroundColor(primaryOccasion.textColor.opacity(0.94))
             }
             ForEach(occasionItems) { item in
                 specialOccasionBanner(item, on: date)
@@ -427,8 +445,7 @@ struct CalendarHomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if let primaryOccasion {
-                LinearGradient(colors: occasionGradient(for: primaryOccasion),
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                occasionGradient(for: primaryOccasion)
             } else {
                 today ? Color.orange.opacity(0.12) : Color.clear
             }
@@ -452,7 +469,7 @@ struct CalendarHomeView: View {
     private func specialOccasionBanner(_ item: FamicalItem, on day: Date) -> some View {
         let occasion = item.specialOccasion ?? .vacation
         return HStack(spacing: 4) {
-            Text(occasion.emoji).font(.system(size: 12))
+            occasionIcon(occasion, size: 12)
             Text(item.title)
                 .font(.system(size: 12, weight: .bold))
                 .lineLimit(1)
@@ -463,13 +480,33 @@ struct CalendarHomeView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            occasionMemberBadges(item, foreground: .white, background: .white.opacity(0.18), compact: true)
+            occasionMemberBadges(item, foreground: occasion.textColor, background: .white.opacity(0.18), compact: true)
         }
-        .foregroundColor(.white)
+        .foregroundColor(occasion.textColor)
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(Color.white.opacity(0.14))
+        .background {
+            if occasion.isWasteBin {
+                occasionGradient(for: occasion)
+            } else {
+                Color.white.opacity(0.14)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    @ViewBuilder
+    private func occasionIcon(_ occasion: SpecialOccasion, size: CGFloat) -> some View {
+        if case .wasteBin(let bin) = occasion, let colors = bin.iconColors {
+            Image(systemName: occasion.symbol)
+                .font(.system(size: size))
+                .foregroundColor(colors.foreground)
+                .frame(width: size + 6, height: size + 6)
+                .background(Circle().fill(colors.background))
+                .accessibilityLabel(Text(bin.rawValue))
+        } else {
+            Text(occasion.emoji).font(.system(size: size))
+        }
     }
 
     private func occasionMemberBadges(_ item: FamicalItem, foreground: Color,
@@ -625,9 +662,7 @@ struct CalendarHomeView: View {
                 return lhs.start < rhs.start
             }
         let pinned = timelinePinnedItems(on: day, items: items)
-        let primaryOccasion = SpecialOccasion.primary(from: items.filter {
-            !$0.isReminder && $0.occurs(on: day)
-        })
+        let primaryOccasion = SpecialOccasion.primary(from: spanning + pinned + dayItems)
 
         return VStack(spacing: 0) {
             timelineDayHeader(day: day, spanning: spanning, pinned: pinned, width: width,
@@ -660,14 +695,14 @@ struct CalendarHomeView: View {
                     .minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
             }
-            .foregroundColor(primaryOccasion == nil ? .primary : .white)
+            .foregroundColor(primaryOccasion?.textColor ?? .primary)
             if let primaryOccasion {
                 HStack(spacing: 4) {
-                    Text(primaryOccasion.emoji)
+                    occasionIcon(primaryOccasion, size: 10)
                     Text(primaryOccasion.title).fontWeight(.bold).lineLimit(1)
                 }
                 .font(.system(size: 10))
-                .foregroundColor(.white.opacity(0.95))
+                .foregroundColor(primaryOccasion.textColor.opacity(0.95))
             }
             ForEach(spanning) { item in
                 itemDisplayCard(item, compact: true, day: day)
@@ -682,8 +717,7 @@ struct CalendarHomeView: View {
         .frame(minHeight: 62, alignment: .topLeading)
         .background {
             if let primaryOccasion {
-                LinearGradient(colors: occasionGradient(for: primaryOccasion),
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                occasionGradient(for: primaryOccasion)
             } else {
                 Color.clear
             }
@@ -754,32 +788,33 @@ struct CalendarHomeView: View {
                 } label: {
                     Image(systemName: item.isCompleted || checkedDemoReminderIDs.contains(item.id) || checkedReminderID == item.id ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 20, weight: .regular))
-                        .foregroundColor(Color(hex: primary)).frame(width: 28, height: 28)
+                        .foregroundColor(occasion?.textColor ?? Color(hex: primary)).frame(width: 28, height: 28)
                 }.buttonStyle(.plain)
             }
             VStack(alignment: .leading, spacing: 3) {
                 if let occasion {
                     HStack(spacing: 4) {
-                        Text(occasion.emoji).font(.system(size: 12))
+                        occasionIcon(occasion, size: 12)
                         Text(occasion.title)
                             .font(.system(size: 10, weight: .heavy))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Spacer(minLength: 0)
                     }
-                    .foregroundColor(.white.opacity(0.94))
+                    .foregroundColor(occasion.textColor.opacity(0.94))
                 }
                 HStack {
                     if item.isMultiDay && !item.isReminder,
                        let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
-                        Text(timeLabel).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold)).foregroundColor(occasion == nil ? .secondary : .white.opacity(0.9))
+                        Text(timeLabel).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold))
                     } else if item.isReminder && !item.allDay {
-                        Text(TimeRangeFormatter.formatTime(item.start)).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold)).foregroundColor(occasion == nil ? .secondary : .white.opacity(0.9))
+                        Text(TimeRangeFormatter.formatTime(item.start)).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold))
                     } else if item.allDay && !item.isReminder {
-                        Text("GANZTÄGIG").font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .heavy)).foregroundColor(occasion == nil ? .secondary : .white.opacity(0.9))
+                        Text("GANZTÄGIG").font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .heavy))
                     }
                     if !item.isMultiDay && !item.allDay && !item.isReminder,
                        let timeLabel = TimeRangeFormatter.format(item, on: day ?? item.start) {
-                        Text(timeLabel).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold)).foregroundColor(occasion == nil ? .secondary : .white.opacity(0.9))
+                        Text(timeLabel).font(.system(size: horizontalSizeClass == .regular ? 15 : 13, weight: .bold))
                     }
                     if !item.isPast(at: model.now) && item.start <= model.now && item.end > model.now && !item.isReminder && !item.allDay {
                         Text("JETZT").font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .heavy)).foregroundColor(.white).padding(.horizontal, 4)
@@ -787,14 +822,16 @@ struct CalendarHomeView: View {
                     }
                     Spacer(minLength: 0)
                 }
+                .foregroundColor(occasion?.textColor.opacity(0.9) ?? .secondary)
                 Text(item.title).font(.system(size: compact ? 15 : 17, weight: .semibold))
-                    .foregroundColor(occasion == nil ? .primary : .white)
+                    .foregroundColor(occasion?.textColor ?? .primary)
+                    .minimumScaleFactor(occasion?.isWasteBin == true ? 0.8 : 1)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 3) {
                     ForEach(item.memberIDs, id: \.self) { id in
                         if let member = preferences.value.members.first(where: { $0.id == id }) {
                             Text(member.name).font(.system(size: horizontalSizeClass == .regular ? 12 : 10, weight: .bold))
-                                .foregroundColor(occasion == nil ? Color(hex: member.color) : .white)
+                                .foregroundColor(occasion?.textColor ?? Color(hex: member.color))
                                 .padding(.horizontal, 6).padding(.vertical, 3)
                                 .background(occasion == nil ? Color(hex: member.color).opacity(0.13) : Color.white.opacity(0.18))
                                 .clipShape(Capsule())
@@ -807,8 +844,7 @@ struct CalendarHomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if let occasion {
-                LinearGradient(colors: occasionGradient(for: occasion),
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                occasionGradient(for: occasion)
             } else {
                 tileBackground
             }
@@ -892,7 +928,7 @@ struct CalendarHomeView: View {
         items.filter { model.matches(item: $0) }
     }
 
-    private func occasionGradient(for occasion: SpecialOccasion) -> [Color] {
+    private func occasionGradient(for occasion: SpecialOccasion) -> LinearGradient {
         let dark = colorScheme == .dark
         let pair: (String, String)
         switch occasion {
@@ -906,8 +942,10 @@ struct CalendarHomeView: View {
         case .birthday: pair = dark ? ("#754313", "#82344A") : ("#B56A16", "#C94C61")
         case .vacation: pair = dark ? ("#205D5A", "#285C78") : ("#31917F", "#398DB4")
         case .schoolBreak: pair = dark ? ("#3A633E", "#75652C") : ("#5D984E", "#B59B3C")
+        case .wasteBin: pair = dark ? ("#933700", "#B44B00") : ("#FF8A14", "#FFB347")
         }
-        return [Color(hex: pair.0), Color(hex: pair.1)]
+        return LinearGradient(colors: [Color(hex: pair.0), Color(hex: pair.1)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     private func occasionAccent(for occasion: SpecialOccasion) -> Color {
@@ -917,6 +955,7 @@ struct CalendarHomeView: View {
         case .halloween, .carnival: return Color(hex: "#FFC36B")
         case .newYear: return Color(hex: "#D9D0FF")
         case .birthday: return Color(hex: "#F3C66E")
+        case .wasteBin: return Color(hex: colorScheme == .dark ? "#FFB65C" : "#CD5700")
         }
     }
 
@@ -931,16 +970,18 @@ struct CalendarHomeView: View {
     }
 
     @ViewBuilder private func weatherBadge(for date: Date, today: Bool,
-                                           themed: Bool = false, compact: Bool = false) -> some View {
+                                           themeColor: Color? = nil, compact: Bool = false) -> some View {
+        let themed = themeColor != nil
         if let forecast = weather.forecast(for: date) {
             HStack(spacing: 4) {
                 Text("\(Int(forecast.maximumTemperature.rounded()))°")
                     .font(.system(size: compact ? 13 : 19, weight: .bold))
                     .monospacedDigit()
-                    .foregroundColor(themed ? .white : .primary)
+                    .fixedSize()
+                    .foregroundColor(themeColor ?? .primary)
                 Image(systemName: forecast.condition.symbol)
                     .font(.system(size: compact ? 14 : 20, weight: .semibold))
-                    .foregroundColor(themed ? .white : weatherColor(forecast.condition.kind))
+                    .foregroundColor(themeColor ?? weatherColor(forecast.condition.kind))
             }
             .padding(.horizontal, themed ? 6 : 0)
             .padding(.vertical, themed ? 3 : 0)
@@ -965,7 +1006,7 @@ struct CalendarHomeView: View {
                     }
                     Text("Wetter").font(.system(size: 9, weight: .medium)).lineLimit(1)
                 }
-                .foregroundColor(themed ? .white : .secondary)
+                .foregroundColor(themeColor ?? .secondary)
                 .padding(.horizontal, themed ? 6 : 0)
                 .padding(.vertical, themed ? 3 : 0)
                 .background(themed ? Color.white.opacity(0.16) : Color.clear)

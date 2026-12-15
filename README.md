@@ -9,6 +9,7 @@ The compact display is designed for a wall-mounted iPad, including iPad Air 2 on
 - Read selected Apple calendars and reminder lists on-device, with controls to enable sources and assign default family members.
 - Match people from calendar/list defaults and names, aliases, or tags in event and reminder titles and notes, including shared-reminder assignees. Filter the header by multiple family members and by events, reminders, or both.
 - Display birthdays at the top of each day, show multi-day events on every day they span, and include start and end times.
+- Highlight waste-bin events and reminders in orange. `Tonne` and `Mülltonne` work in singular or plural, regardless of capitalization. `Blaue Tonne`, `Gelbe Tonne`, and `Schwarze Tonne` also color the bin icon.
 - Place timed reminders at their due time alongside calendar events. Date-only, overdue, and optionally undated reminders appear in the all-day area; undated reminders are off by default.
 - Tint single-person and whole-family cards; show multi-person assignments with member labels.
 - Show a daily weather forecast for the visible dates when optional location access is allowed. Famical uses Core Location and Open-Meteo; coordinates are sent to Open-Meteo to request the forecast.
