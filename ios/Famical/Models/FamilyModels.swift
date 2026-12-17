@@ -21,7 +21,7 @@ enum SpecialOccasion: Equatable {
         case unspecified = "Mülltonne"
         case blue = "Blaue Tonne"
         case yellow = "Gelbe Tonne"
-        case black = "Schwarze Tonne"
+        case black = "Restabfalltonne"
     }
 
     case christmas
@@ -132,7 +132,9 @@ enum SpecialOccasion: Equatable {
         let words = value.split { !$0.isLetter && !$0.isNumber }
         let names: [Substring] = ["tonne", "tonnen", "mulltonne", "mulltonnen"]
         var fallback: WasteBin?
-        for index in words.indices where names.contains(words[index]) {
+        for (index, word) in words.enumerated() {
+            if word == "restabfalltonne" || word == "restabfalltonnen" { return .black }
+            guard names.contains(word) else { continue }
             switch words[..<index].last {
             case "blaue", "blauen": return .blue
             case "gelbe", "gelben": return .yellow

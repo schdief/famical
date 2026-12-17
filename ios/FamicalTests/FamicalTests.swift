@@ -292,6 +292,8 @@ final class FamicalTests: XCTestCase {
             ("gelbe tonne rausstellen", .yellow),
             ("Abholung: GeLbE  ToNnEn", .yellow),
             ("Mülltonnen: die gelben Tonnen rausstellen", .yellow),
+            ("Restabfalltonne", .black),
+            ("Die RESTABFALLTONNEN rausstellen!", .black),
             ("Schwarze Tonne", .black),
             ("Die schwarzen Mülltonnen", .black),
             ("Tonne raus", .unspecified),
@@ -305,6 +307,7 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(SpecialOccasion.detect(title: "Tonnen raus", calendarTitle: "Gelbe Tonne", isReminder: true),
                        .wasteBin(.yellow))
         XCTAssertNil(SpecialOccasion.detect(title: "Regentonne kaufen"))
+        XCTAssertNil(SpecialOccasion.detect(title: "Restabfalltonnendeckel ersetzen"))
         XCTAssertNil(SpecialOccasion.detect(title: "Tonnengewölbe besichtigen", isReminder: true))
     }
 
