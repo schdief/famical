@@ -12,6 +12,7 @@ struct AppPreferences: Codable {
     var darkMode = false
     var demoMode = false
     var showUndatedReminders = false
+    var showShoppingBudget = false
     var disabledSourceIDs: Set<String> = []
     var sourceAssignments: [String: [String]] = [:]
 
@@ -26,6 +27,7 @@ struct AppPreferences: Codable {
         case darkMode
         case demoMode
         case showUndatedReminders
+        case showShoppingBudget
         case disabledSourceIDs
         case sourceAssignments
     }
@@ -44,6 +46,7 @@ struct AppPreferences: Codable {
         darkMode = try container.decodeIfPresent(Bool.self, forKey: .darkMode) ?? false
         demoMode = try container.decodeIfPresent(Bool.self, forKey: .demoMode) ?? false
         showUndatedReminders = try container.decodeIfPresent(Bool.self, forKey: .showUndatedReminders) ?? false
+        showShoppingBudget = try container.decodeIfPresent(Bool.self, forKey: .showShoppingBudget) ?? false
         disabledSourceIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledSourceIDs) ?? []
         sourceAssignments = try container.decodeIfPresent([String: [String]].self, forKey: .sourceAssignments) ?? [:]
     }

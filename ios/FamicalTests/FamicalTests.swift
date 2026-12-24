@@ -229,12 +229,71 @@ final class FamicalTests: XCTestCase {
         XCTAssertTrue(ReminderDueDate.shouldInclude(dueDate, before: end, showUndatedReminders: false))
     }
 
-    func testOlderPreferencesDefaultUndatedReminderSettingToFalse() throws {
+    func testOlderPreferencesKeepOptionalReminderFeaturesDisabled() throws {
         let current = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppPreferences())) as? [String: Any])
         var older = current
         older.removeValue(forKey: "showUndatedReminders")
+        older.removeValue(forKey: "showShoppingBudget")
         let decoded = try JSONDecoder().decode(AppPreferences.self, from: JSONSerialization.data(withJSONObject: older))
         XCTAssertFalse(decoded.showUndatedReminders)
+        XCTAssertFalse(decoded.showShoppingBudget)
+    }
+
+    func testShoppingBudgetUsesOneOpenReminderOutsideCalendarFilters() {
+        let store = EKEventStore()
+        let shopping = EKReminder(eventStore: store)
+        shopping.title = "  ShOPPinG "
+        shopping.notes = "127,35 €"
+        let other = EKReminder(eventStore: store)
+        other.title = "Shopping mit Mama"
+        let second = EKReminder(eventStore: store)
+        second.title = "shopping"
+        second.isCompleted = true
+        var preferences = AppPreferences()
+        let end = Date()
+
+        preferences.showShoppingBudget = true
+        let selection = EventKitService.selectReminders([shopping, shopping, other, second], before: end, preferences: preferences)
+        XCTAssertEqual(selection.budget, .balance(Decimal(12735) / 100, updatedAt: shopping.lastModifiedDate ?? shopping.creationDate))
+        XCTAssertTrue(selection.items.isEmpty)
+
+        preferences.showUndatedReminders = true
+        XCTAssertEqual(EventKitService.selectReminders([shopping, other], before: end, preferences: preferences).items, [other])
+        second.isCompleted = false
+        XCTAssertEqual(EventKitService.selectReminders([shopping, second], before: end, preferences: preferences).budget, .multiple)
+
+        preferences.showShoppingBudget = false
+        let disabled = EventKitService.selectReminders([shopping], before: end, preferences: preferences)
+        XCTAssertEqual(disabled.budget, .missing)
+        XCTAssertEqual(disabled.items, [shopping])
+    }
+
+    func testShoppingBudgetRequiresAnUnambiguousEuroAmount() {
+        let date = Date()
+        for notes in ["1234,56", " 1.234,56 €\n", "1234.56 EUR"] {
+            XCTAssertEqual(ShoppingBudget(notes: notes, updatedAt: date), .balance(Decimal(123456) / 100, updatedAt: date))
+        }
+        for notes in ["-7,30 €", "−7,30 €"] {
+            XCTAssertEqual(ShoppingBudget(notes: notes, updatedAt: date), .balance(Decimal(-730) / 100, updatedAt: date))
+        }
+        for notes in ["", "€", "12,345", "20 € übrig", "10\n20", "1.2.3", "0,00 USD"] {
+            XCTAssertEqual(ShoppingBudget(notes: notes, updatedAt: date), .invalidAmount, notes)
+        }
+    }
+
+    func testShoppingBudgetThresholdsAndAgeUseTheReminderEditTime() {
+        let date = Date()
+        func status(_ notes: String, after seconds: TimeInterval = 0) -> ShoppingBudget.Status {
+            ShoppingBudget(notes: notes, updatedAt: date).status(at: date.addingTimeInterval(seconds))
+        }
+        XCTAssertEqual(status("50,01"), .available)
+        XCTAssertEqual(status("50"), .low)
+        XCTAssertEqual(status("0,01"), .low)
+        XCTAssertEqual(status("0 €"), .exhausted)
+        XCTAssertEqual(status("-7,30"), .exhausted)
+        XCTAssertEqual(status("50", after: 30 * 3600), .low)
+        XCTAssertEqual(status("50", after: 30 * 3600 + 1), .stale)
+        XCTAssertEqual(ShoppingBudget(notes: "0", updatedAt: nil).status(at: date), .unavailable)
     }
 
     func testBirthdayDetectionUsesTitleOrCalendarNameButNotReminders() {

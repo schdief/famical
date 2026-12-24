@@ -245,6 +245,11 @@ struct SettingsView: View {
             Toggle("Erinnerungen ohne Datum anzeigen", isOn: binding(\.showUndatedReminders))
             Text("Erinnerungen mit Fälligkeitsdatum werden immer angezeigt, auch ohne Uhrzeit.")
                 .font(.footnote).foregroundColor(.secondary)
+            Toggle("Shopping-Budget anzeigen", isOn: binding(\.showShoppingBudget))
+            if preferences.value.showShoppingBudget {
+                Text("In einer aktivierten Liste genau eine offene Erinnerung „shopping“ anlegen. In die Notiz nur den Restbetrag eintragen, z. B. 127,35 €. Kein Datum nötig. Nach 30 Stunden gilt der Stand als veraltet.")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
             Toggle("Display wachhalten", isOn: binding(\.keepScreenAwake))
             Picker("Automatisch aktualisieren", selection: binding(\.refreshMinutes)) {
                 Text("15 Min").tag(15)

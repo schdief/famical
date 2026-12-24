@@ -38,6 +38,7 @@ final class EventKitService: ObservableObject {
     @Published private(set) var remindersAccess: PermissionState = .notDetermined
     @Published private(set) var sources: [CalendarSource] = []
     @Published private(set) var items: [FamicalItem] = []
+    @Published private(set) var shoppingBudget = ShoppingBudget.missing
     @Published private(set) var errorMessage: String?
 
     var hasCalendarAccess: Bool { calendarAccess.canRead }
@@ -71,6 +72,7 @@ final class EventKitService: ObservableObject {
         calendarAccess = permissionState(for: .event)
         remindersAccess = permissionState(for: .reminder)
         if hasFullAccess { errorMessage = nil }
+        if !hasRemindersAccess { shoppingBudget = .missing }
         if !hasAnyReadAccess {
             refreshToken = UUID()
             sources = []
@@ -120,6 +122,7 @@ final class EventKitService: ObservableObject {
         guard hasAnyReadAccess else {
             refreshToken = UUID()
             items = []
+            shoppingBudget = .missing
             return
         }
         let token = UUID()
@@ -154,7 +157,7 @@ final class EventKitService: ObservableObject {
                 }
 
             guard !reminderCalendars.isEmpty else {
-                self.publish(items: events, sources: fetchedSources, token: token)
+                self.publish(items: events, sources: fetchedSources, shoppingBudget: .missing, token: token)
                 return
             }
 
@@ -165,12 +168,8 @@ final class EventKitService: ObservableObject {
             self.store.fetchReminders(matching: predicate) { [weak self] dueReminders in
                 guard let self else { return }
                 self.eventQueue.async {
-                    let reminders = Self.unique((dueReminders ?? []).filter { reminder in
-                        ReminderDueDate.shouldInclude(reminder.dueDateComponents,
-                                                      before: window.end,
-                                                      showUndatedReminders: preferences.showUndatedReminders)
-                    })
-                    let mapped = reminders.map { reminder -> FamicalItem in
+                    let selection = Self.selectReminders(dueReminders ?? [], before: window.end, preferences: preferences)
+                    let mapped = selection.items.map { reminder -> FamicalItem in
                         let metadata = metadataBridge.metadata(for: reminder)
                         let date = ReminderDueDate.resolve(reminder.dueDateComponents)
                             ?? Calendar.famical.startOfDay(for: Date())
@@ -190,7 +189,7 @@ final class EventKitService: ObservableObject {
                                              hashtags: metadata.hashtags,
                                              resolvedSourceDefaults: sourceDefaults[reminder.calendar.calendarIdentifier, default: []])
                     }
-                    self.publish(items: events + mapped, sources: fetchedSources, token: token)
+                    self.publish(items: events + mapped, sources: fetchedSources, shoppingBudget: selection.budget, token: token)
                 }
             }
         }
@@ -260,11 +259,12 @@ final class EventKitService: ObservableObject {
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    private func publish(items: [FamicalItem], sources: [CalendarSource], token: UUID) {
+    private func publish(items: [FamicalItem], sources: [CalendarSource], shoppingBudget: ShoppingBudget, token: UUID) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.refreshToken == token else { return }
             self.sources = sources
             self.items = items
+            self.shoppingBudget = self.hasRemindersAccess ? shoppingBudget : .missing
             if self.hasFullAccess { self.errorMessage = nil }
         }
     }
@@ -323,9 +323,24 @@ final class EventKitService: ObservableObject {
         }
     }
 
-    private static func unique(_ reminders: [EKReminder]) -> [EKReminder] {
+    static func selectReminders(_ reminders: [EKReminder], before windowEnd: Date,
+                                preferences: AppPreferences) -> (items: [EKReminder], budget: ShoppingBudget) {
         var identifiers = Set<String>()
-        return reminders.filter { identifiers.insert($0.calendarItemIdentifier).inserted }
+        var items: [EKReminder] = []
+        var budget = ShoppingBudget.missing
+        for reminder in reminders where !reminder.isCompleted {
+            guard identifiers.insert(reminder.calendarItemIdentifier).inserted else { continue }
+            if preferences.showShoppingBudget,
+               reminder.title?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "shopping" {
+                budget = budget == .missing
+                    ? ShoppingBudget(notes: reminder.notes ?? "", updatedAt: reminder.lastModifiedDate ?? reminder.creationDate)
+                    : .multiple
+            } else if ReminderDueDate.shouldInclude(reminder.dueDateComponents, before: windowEnd,
+                                                     showUndatedReminders: preferences.showUndatedReminders) {
+                items.append(reminder)
+            }
+        }
+        return (items, budget)
     }
 
     private static let permissionError = NSError(

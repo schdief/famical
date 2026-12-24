@@ -355,6 +355,38 @@ enum CalendarColumnLayout {
     }
 }
 
+enum ShoppingBudget: Equatable {
+    case missing
+    case multiple
+    case invalidAmount
+    case balance(Decimal, updatedAt: Date?)
+
+    enum Status: Equatable { case available, low, exhausted, stale, unavailable }
+
+    init(notes: String, updatedAt: Date?) {
+        var number = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: #"\s*(€|EUR)$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        if number.range(of: #"^[+-]?[0-9]{1,3}(\.[0-9]{3})+,[0-9]{1,2}$"#, options: .regularExpression) != nil {
+            number.removeAll { $0 == "." }
+        }
+        number = number.replacingOccurrences(of: ",", with: ".")
+        guard number.range(of: #"^[+-]?[0-9]+(\.[0-9]{1,2})?$"#, options: .regularExpression) != nil,
+              let amount = Decimal(string: number, locale: Locale(identifier: "en_US_POSIX")) else {
+            self = .invalidAmount
+            return
+        }
+        self = .balance(amount, updatedAt: updatedAt)
+    }
+
+    func status(at now: Date) -> Status {
+        guard case let .balance(amount, updatedAt) = self, let updatedAt else { return .unavailable }
+        if now.timeIntervalSince(updatedAt) > 30 * 60 * 60 { return .stale }
+        if amount <= 0 { return .exhausted }
+        return amount <= 50 ? .low : .available
+    }
+}
+
 enum ReminderDueDate {
     static func resolve(_ components: DateComponents?, calendar: Calendar = .famical) -> Date? {
         guard let components,

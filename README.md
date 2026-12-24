@@ -18,6 +18,14 @@ The compact display is designed for a wall-mounted iPad, including iPad Air 2 on
 
 Default family members are Alle, Adrian, Keno, Papa, Mama, and Sienna. Names, colors, aliases, and order can be edited in Settings.
 
+## Optional shopping budget
+
+1. Create one **incomplete** Apple reminder titled `shopping` in a list synced to the Famical device. Leave it undated and put only the remaining balance in **Notes**, e.g. `127,35 €`, `50` or `0`.
+2. Grant Famical Reminders access, enable that list under **Einstellungen → Apple Kalender & Erinnerungen** and turn on **Anzeige & Wand-Modus → Shopping-Budget anzeigen**. Demo mode must be off. You can leave **Erinnerungen ohne Datum anzeigen** off.
+3. Update the same note each day. Once the change syncs, Famical refreshes via EventKit; use the refresh arrow to reload manually.
+
+The card stays at the bottom right in every calendar view, independent of filters. It replaces the reminder's normal calendar entry. The card is green above €50, orange from €0.01 to €50, and red with **Aufgebraucht** at or below zero. Negative balances such as `-7,30 €` keep their minus sign. After 30 hours without an edit, the card turns gray and shows **Stand veraltet**. Missing, duplicate or invalid entries never count as zero. Famical does not reset the balance at month-end, connect to a bank or send messages.
+
 ## Install from scratch on iPad / iPhone (via TrollStore — recommended for iPadOS 15 wall displays)
 
 TrollStore is ideal for a wall-mounted iPad Air 2: Famical stays installed permanently, with no seven-day refresh, VPN, or Apple Account sign-in. TrollStore supports iOS/iPadOS 15.2–15.8.8, 16.0–16.6.1, the 16.7 release candidate, and 17.0 when installed with `TrollRestore`. See the [full TrollStore compatibility table](https://ios.cfw.guide/installing-trollstore/). Public iOS/iPadOS 16.7 and later, and 17.0.1 and later, are not supported by TrollStore; use SideStore instead.

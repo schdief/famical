@@ -80,6 +80,11 @@ struct CalendarHomeView: View {
                     .background(Color.primary.opacity(0.08))
                     .cornerRadius(12)
                 }
+                if preferences.value.showShoppingBudget && !preferences.value.demoMode && eventKit.hasRemindersAccess {
+                    ShoppingBudgetCard(budget: eventKit.shoppingBudget, now: model.now)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.vertical, 5)
+                }
             }
             .padding(.horizontal, 12)
             .background(Color(uiColor: UIColor { traits in
@@ -118,6 +123,9 @@ struct CalendarHomeView: View {
                 if let display = CalendarDisplay.allCases.first(where: { $0.rawValue == value }) { model.selectedDisplay = display }
             }
             .onChange(of: preferences.value.showUndatedReminders) { _ in refresh() }
+            .onChange(of: preferences.value.showShoppingBudget) { _ in refresh() }
+            .onChange(of: preferences.value.disabledSourceIDs) { _ in refresh() }
+            .onChange(of: preferences.value.demoMode) { _ in refresh() }
             .onChange(of: preferences.value.members) { _ in model.prunePersonFilter(members: preferences.value.members) }
             .onAppear {
                 if let range = CalendarRange.allCases.first(where: { $0.rawValue == preferences.value.dateRange }) {
