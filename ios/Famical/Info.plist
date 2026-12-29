@@ -32,6 +32,13 @@
 	<string>Famical benötigt Erinnerungszugriff, um ausgewählte Listen anzuzeigen und Erinnerungen abzuhaken.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Famical verwendet deinen aktuellen Standort, um den Wetterbericht in den Kalender einzublenden.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Famical fragt optional den Status deiner lokalen Wolfmon-Wärmepumpen-Überwachung im Heimnetz ab.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>LSApplicationQueriesSchemes</key>

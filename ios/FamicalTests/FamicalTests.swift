@@ -268,6 +268,74 @@ final class FamicalTests: XCTestCase {
         XCTAssertEqual(disabled.items, [shopping])
     }
 
+    func testWolfmonURLNormalization() {
+        XCTAssertEqual(WolfmonService.normalizedURL("  http://wolfmon.local:8787// ")?.absoluteString, "http://wolfmon.local:8787")
+        XCTAssertEqual(WolfmonService.normalizedURL("https://example.com/wolfmon/")?.absoluteString, "https://example.com/wolfmon")
+        for invalid in ["", "wolfmon.local:8787", "ftp://wolfmon.local", "http://", "http://wolf mon", "http://wolfmon.local?x=1"] {
+            XCTAssertNil(WolfmonService.normalizedURL(invalid), invalid)
+        }
+    }
+
+    @MainActor
+    func testWolfmonMapsBadgeStatesAndFailures() async {
+        var body = ""
+        var code = 200
+        var requested: URL?
+        let service = WolfmonService { request in
+            requested = request.url
+            if code == 0 { throw URLError(.cannotConnectToHost) }
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        }
+        for state in ["ok", "alert", "collector_issue"] {
+            body = #"{"state":"\#(state)","mode":"live","headline":"H","detail":"D","powerKw":null,"topAlert":null}"#
+            await service.refresh(urlString: "http://wolfmon.local/", force: true)
+            switch (state, service.status) {
+            case ("ok", .ok), ("alert", .alert), ("collector_issue", .collectorIssue): break
+            default: XCTFail("\(state) mapped to \(service.status)")
+            }
+        }
+        XCTAssertEqual(requested?.absoluteString, "http://wolfmon.local/api/badge")
+
+        body = "<html>"
+        await service.refresh(urlString: "http://wolfmon.local", force: true)
+        XCTAssertEqual(service.status, .unreachable("Antwort nicht lesbar"))
+        code = 500
+        await service.refresh(urlString: "http://wolfmon.local", force: true)
+        XCTAssertEqual(service.status, .unreachable("Fehler vom Server (HTTP 500)"))
+        code = 0
+        await service.refresh(urlString: "http://wolfmon.local", force: true)
+        XCTAssertEqual(service.status, .unreachable("Keine Verbindung"))
+
+        await service.refresh(urlString: "not a url")
+        XCTAssertEqual(service.status, .unconfigured)
+        XCTAssertNil(service.dashboardURL)
+    }
+
+    @MainActor
+    func testWolfmonRefetchesOnlyWhenDueForcedOrAddressChanges() async {
+        var calls = 0
+        let service = WolfmonService { _ in
+            calls += 1
+            throw URLError(.timedOut)
+        }
+        let start = Date()
+        await service.refresh(urlString: "http://a.local", now: start)
+        await service.refresh(urlString: "http://a.local", now: start.addingTimeInterval(299))
+        XCTAssertEqual(calls, 1)
+        await service.refresh(urlString: "http://a.local", now: start.addingTimeInterval(300))
+        await service.refresh(urlString: "http://a.local", force: true, now: start.addingTimeInterval(301))
+        await service.refresh(urlString: "http://b.local", now: start.addingTimeInterval(302))
+        XCTAssertEqual(calls, 4)
+        XCTAssertEqual(service.status, .unreachable("Zeitüberschreitung"))
+    }
+
+    func testWolfmonPreferencesDefaultToOffForExistingInstallations() throws {
+        let decoded = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"showShoppingBudget":true}"#.utf8))
+        XCTAssertTrue(decoded.showShoppingBudget)
+        XCTAssertFalse(decoded.showWolfmonStatus)
+        XCTAssertEqual(decoded.wolfmonURL, "")
+    }
+
     func testShoppingBudgetRequiresAnUnambiguousEuroAmount() {
         let date = Date()
         for notes in ["1234,56", " 1.234,56 €\n", "1234.56 EUR"] {

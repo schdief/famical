@@ -45,7 +45,8 @@ const app = {
       NSRemindersUsageDescription: 'Famical zeigt deine Apple-Erinnerungen an und kann sie auf dem iPad abhaken.',
       NSCalendarsFullAccessUsageDescription: 'Famical benötigt Kalenderzugriff, um Termine aller ausgewählten Kalender anzuzeigen.',
       NSRemindersFullAccessUsageDescription: 'Famical benötigt Erinnerungszugriff, um ausgewählte Listen anzuzeigen und Erinnerungen abzuhaken.',
-      NSLocationWhenInUseUsageDescription: 'Famical verwendet deinen aktuellen Standort, um den Wetterbericht in den Kalender einzublenden.'
+      NSLocationWhenInUseUsageDescription: 'Famical verwendet deinen aktuellen Standort, um den Wetterbericht in den Kalender einzublenden.',
+      NSLocalNetworkUsageDescription: 'Famical fragt optional den Status deiner lokalen Wolfmon-Wärmepumpen-Überwachung im Heimnetz ab.'
     }
   }
 }

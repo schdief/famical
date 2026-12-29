@@ -28,6 +28,7 @@ struct CalendarHomeView: View {
     @EnvironmentObject private var updates: UpdateService
     @EnvironmentObject private var model: CalendarViewModel
     @EnvironmentObject private var weather: WeatherService
+    @EnvironmentObject private var wolfmon: WolfmonService
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -80,27 +81,25 @@ struct CalendarHomeView: View {
                     .background(Color.primary.opacity(0.08))
                     .cornerRadius(12)
                 }
-                if preferences.value.showShoppingBudget && !preferences.value.demoMode && eventKit.hasRemindersAccess {
-                    ShoppingBudgetCard(budget: eventKit.shoppingBudget, now: model.now)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.vertical, 5)
-                }
+                statusBar
             }
             .padding(.horizontal, 12)
             .background(Color(uiColor: UIColor { traits in
                 traits.userInterfaceStyle == .dark ? UIColor(red: 0.09, green: 0.13, blue: 0.15, alpha: 1) : UIColor(red: 0.969, green: 0.961, blue: 0.941, alpha: 1)
             }).ignoresSafeArea())
             .navigationBarHidden(true)
-            .sheet(isPresented: $showingSettings) {
+            .sheet(isPresented: $showingSettings, onDismiss: { refreshWolfmon() }) {
                 SettingsView()
                     .environmentObject(preferences)
                     .environmentObject(eventKit)
                     .environmentObject(updates)
                     .environmentObject(model)
                     .environmentObject(weather)
+                    .environmentObject(wolfmon)
             }
             .onReceive(ticker) { _ in
                 model.tick()
+                refreshWolfmon()
                 let refreshInterval = TimeInterval(max(1, preferences.value.refreshMinutes) * 60)
                 if let lastRefreshDate = model.lastRefreshDate,
                    model.now.timeIntervalSince(lastRefreshDate) >= refreshInterval {
@@ -108,7 +107,7 @@ struct CalendarHomeView: View {
                 }
             }
             .onReceive(eventChanges) { _ in refresh() }
-            .onChange(of: scenePhase) { phase in if phase == .active { eventKit.refreshAuthorizationState(); refresh() } }
+            .onChange(of: scenePhase) { phase in if phase == .active { eventKit.refreshAuthorizationState(); refresh(); refreshWolfmon(force: true) } }
             .onChange(of: model.selectedDate) { _ in refresh() }
             .onChange(of: model.selectedRange) {
                 preferences.value.dateRange = $0.rawValue
@@ -125,7 +124,11 @@ struct CalendarHomeView: View {
             .onChange(of: preferences.value.showUndatedReminders) { _ in refresh() }
             .onChange(of: preferences.value.showShoppingBudget) { _ in refresh() }
             .onChange(of: preferences.value.disabledSourceIDs) { _ in refresh() }
-            .onChange(of: preferences.value.demoMode) { _ in refresh() }
+            .onChange(of: preferences.value.demoMode) { _ in refresh(); refreshWolfmon() }
+            .onChange(of: preferences.value.showWolfmonStatus) { _ in
+                // While Settings is open the address may still be incomplete; onDismiss refreshes then.
+                if !showingSettings { refreshWolfmon() }
+            }
             .onChange(of: preferences.value.members) { _ in model.prunePersonFilter(members: preferences.value.members) }
             .onAppear {
                 if let range = CalendarRange.allCases.first(where: { $0.rawValue == preferences.value.dateRange }) {
@@ -137,6 +140,7 @@ struct CalendarHomeView: View {
                 model.prunePersonFilter(members: preferences.value.members)
                 refresh()
                 weather.refresh()
+                refreshWolfmon()
             }
         }
         .navigationViewStyle(.stack)
@@ -975,6 +979,36 @@ struct CalendarHomeView: View {
     private func manualRefresh() {
         model.refresh(eventKit: eventKit, preferences: preferences.value, updates: updates)
         weather.refresh(force: true)
+        refreshWolfmon(force: true)
+    }
+
+    private var showsWolfmon: Bool {
+        preferences.value.showWolfmonStatus && !preferences.value.demoMode
+    }
+
+    private func refreshWolfmon(force: Bool = false) {
+        guard showsWolfmon else { return }
+        let url = preferences.value.wolfmonURL
+        Task { await wolfmon.refresh(urlString: url, force: force) }
+    }
+
+    @ViewBuilder private var statusBar: some View {
+        let showsBudget = preferences.value.showShoppingBudget && !preferences.value.demoMode && eventKit.hasRemindersAccess
+        if showsWolfmon || showsBudget {
+            HStack(spacing: 10) {
+                if showsWolfmon {
+                    HeatPumpStatusCard(status: wolfmon.status, dashboardURL: wolfmon.dashboardURL)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        .clipped()
+                }
+                Spacer(minLength: 8)
+                if showsBudget {
+                    ShoppingBudgetCard(budget: eventKit.shoppingBudget, now: model.now)
+                        .layoutPriority(1)
+                }
+            }
+            .padding(.vertical, 5)
+        }
     }
 
     @ViewBuilder private func weatherBadge(for date: Date, today: Bool,

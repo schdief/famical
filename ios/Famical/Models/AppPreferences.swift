@@ -13,6 +13,8 @@ struct AppPreferences: Codable {
     var demoMode = false
     var showUndatedReminders = false
     var showShoppingBudget = false
+    var showWolfmonStatus = false
+    var wolfmonURL = ""
     var disabledSourceIDs: Set<String> = []
     var sourceAssignments: [String: [String]] = [:]
 
@@ -28,6 +30,8 @@ struct AppPreferences: Codable {
         case demoMode
         case showUndatedReminders
         case showShoppingBudget
+        case showWolfmonStatus
+        case wolfmonURL
         case disabledSourceIDs
         case sourceAssignments
     }
@@ -47,6 +51,8 @@ struct AppPreferences: Codable {
         demoMode = try container.decodeIfPresent(Bool.self, forKey: .demoMode) ?? false
         showUndatedReminders = try container.decodeIfPresent(Bool.self, forKey: .showUndatedReminders) ?? false
         showShoppingBudget = try container.decodeIfPresent(Bool.self, forKey: .showShoppingBudget) ?? false
+        showWolfmonStatus = try container.decodeIfPresent(Bool.self, forKey: .showWolfmonStatus) ?? false
+        wolfmonURL = try container.decodeIfPresent(String.self, forKey: .wolfmonURL) ?? ""
         disabledSourceIDs = try container.decodeIfPresent(Set<String>.self, forKey: .disabledSourceIDs) ?? []
         sourceAssignments = try container.decodeIfPresent([String: [String]].self, forKey: .sourceAssignments) ?? [:]
     }

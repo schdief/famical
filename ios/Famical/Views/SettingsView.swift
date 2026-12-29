@@ -8,6 +8,7 @@ struct SettingsView: View {
     @EnvironmentObject private var updates: UpdateService
     @EnvironmentObject private var model: CalendarViewModel
     @EnvironmentObject private var weather: WeatherService
+    @EnvironmentObject private var wolfmon: WolfmonService
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -16,6 +17,7 @@ struct SettingsView: View {
                 viewSection
                 calendarSection
                 weatherSection
+                wolfmonSection
                 familySection
                 displaySection
                 updateSection
@@ -65,6 +67,34 @@ struct SettingsView: View {
             Text("Famical übermittelt Koordinaten an Open-Meteo für die Wettervorhersage und speichert sie nicht selbst.")
                 .font(.caption).foregroundColor(.secondary)
         }
+    }
+
+    private var wolfmonSection: some View {
+        Section(header: Text("Wärmepumpe (Wolfmon)")) {
+            Toggle("Wärmepumpenstatus anzeigen", isOn: binding(\.showWolfmonStatus))
+            if preferences.value.showWolfmonStatus {
+                TextField("http://192.168.x.x:8787", text: binding(\.wolfmonURL))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .accessibilityLabel("Wolfmon-Adresse")
+                    .onSubmit { testWolfmon() }
+                Text("Adresse der Wolfmon-Oberfläche im Heimnetz, mit http:// oder https://. Die Statuskachel unten links öffnet sie.")
+                    .font(.footnote).foregroundColor(.secondary)
+                Button("Verbindung testen") { testWolfmon() }
+                    .disabled(WolfmonService.normalizedURL(preferences.value.wolfmonURL) == nil)
+                if wolfmon.dashboardURL != nil,
+                   wolfmon.dashboardURL == WolfmonService.normalizedURL(preferences.value.wolfmonURL) {
+                    Text("\(wolfmon.status.title): \(wolfmon.status.detail)")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
+    private func testWolfmon() {
+        let url = preferences.value.wolfmonURL
+        Task { await wolfmon.refresh(urlString: url, force: true) }
     }
 
     private var viewSection: some View {

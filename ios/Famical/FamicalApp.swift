@@ -8,6 +8,7 @@ struct FamicalApp: App {
     @StateObject private var updates = UpdateService()
     @StateObject private var model = CalendarViewModel()
     @StateObject private var weather = WeatherService()
+    @StateObject private var wolfmon = WolfmonService()
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +18,7 @@ struct FamicalApp: App {
                 .environmentObject(updates)
                 .environmentObject(model)
                 .environmentObject(weather)
+                .environmentObject(wolfmon)
                 .environment(\.locale, Locale(identifier: "de_DE"))
                 .environment(\.calendar, Calendar.famical)
                 .environment(\.timeZone, Calendar.famical.timeZone)

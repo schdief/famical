@@ -26,6 +26,12 @@ Default family members are Alle, Adrian, Keno, Papa, Mama, and Sienna. Names, co
 
 The card stays at the bottom right in every calendar view, independent of filters. It replaces the reminder's normal calendar entry. The card is green above €50, orange from €0.01 to €50, and red with **Aufgebraucht** at or below zero. Negative balances such as `-7,30 €` keep their minus sign. After 30 hours without an edit, the card turns gray and shows **Stand veraltet**. Missing, duplicate or invalid entries never count as zero. Famical does not reset the balance at month-end, connect to a bank or send messages.
 
+## Optional heat pump status (Wolfmon)
+
+In **Einstellungen → Wärmepumpe (Wolfmon)**, turn on **Wärmepumpenstatus anzeigen** and enter your Wolfmon web address with `http://` or `https://`. Demo mode must be off, and Wolfmon must provide `GET /api/badge`. Allow local network access if iPadOS asks.
+
+The card sits at the bottom left: green when all is well, orange for data collection problems or an unreachable Wolfmon, and red for heat pump alerts. Tapping it opens Wolfmon in an in-app Safari sheet. The status refreshes about every 5 minutes. Plain `http://` works with IP addresses, `.local` and single-word host names.
+
 ## Install from scratch on iPad / iPhone (via TrollStore — recommended for iPadOS 15 wall displays)
 
 TrollStore is ideal for a wall-mounted iPad Air 2: Famical stays installed permanently, with no seven-day refresh, VPN, or Apple Account sign-in. TrollStore supports iOS/iPadOS 15.2–15.8.8, 16.0–16.6.1, the 16.7 release candidate, and 17.0 when installed with `TrollRestore`. See the [full TrollStore compatibility table](https://ios.cfw.guide/installing-trollstore/). Public iOS/iPadOS 16.7 and later, and 17.0.1 and later, are not supported by TrollStore; use SideStore instead.
